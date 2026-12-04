@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#172b4d">
+  <title>Auto Chaoxing · 学习自动化控制台</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar" id="sidebar">
+      <a class="brand" href="#overview" aria-label="Auto Chaoxing 首页">
+        <span class="brand-mark">a<span>c</span></span>
+        <span><strong>Auto Chaoxing</strong><small>学习自动化控制台</small></span>
+      </a>
+      <nav class="nav" aria-label="主导航">
+        <button class="nav-item active" data-view="overview"><span class="nav-icon">◫</span>总览</button>
+        <button class="nav-item" data-view="courses"><span class="nav-icon">▤</span>我的课程</button>
+        <button class="nav-item" data-view="signs"><span class="nav-icon">◎</span>签到记录<span class="nav-count" id="sign-count">0</span></button>
+        <button class="nav-item" data-view="homework"><span class="nav-icon">✎</span>作业管理<span class="nav-count" id="work-count">0</span></button>
+        <button class="nav-item" data-view="quizzes"><span class="nav-icon">✓</span>课堂练习<span class="nav-count" id="quiz-count">0</span></button>
+        <div class="nav-divider"></div>
+        <button class="nav-item" data-view="settings"><span class="nav-icon">⚙</span>偏好设置</button>
+        <button class="nav-item" data-view="logs"><span class="nav-icon">☷</span>运行日志</button>
+      </nav>
+      <div class="sidebar-foot">
+        <div class="monitor-pill" id="monitor-pill"><span class="pulse"></span><span id="monitor-label">监控未启动</span></div>
+        <button class="account-chip" id="account-chip">
+          <span class="avatar" id="avatar">登</span>
+          <span class="account-copy"><strong id="account-name">连接学习通</strong><small id="account-state">点击保存账号</small></span>
+          <span class="chevron">›</span>
+        </button>
+        <p class="local-note">数据仅保存在这台电脑</p>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <div class="topbar-title"><button class="menu-btn" id="menu-btn" aria-label="打开导航">☰</button><span id="breadcrumb">学习总览</span></div>
+        <div class="topbar-actions"><span class="sync-time" id="sync-time">尚未同步</span><button class="btn btn-primary" id="scan-btn"><span>↻</span>立即扫描</button></div>
+      </header>
+
+      <section class="view active" id="view-overview">
+        <div class="page-heading">
+          <div><p class="date-line" id="today"></p><h1>学习进度，一眼掌握。</h1><p class="subtitle">把签到、作业和课堂练习交给后台，你只需要关注真正重要的事。</p></div>
+          <button class="btn btn-light" id="open-course-settings">选择监控课程 <span>›</span></button>
+        </div>
+        <div class="overview-grid">
+          <section class="status-hero">
+            <div class="hero-top"><span class="status-tag" id="hero-status">等待连接</span><span class="signal"><i></i><i></i><i></i><i></i></span></div>
+            <h2 id="hero-title">让学习通<br>不再错过任何提醒。</h2>
+            <p id="hero-copy">保存账号并启动监控，系统会自动检查签到活动、待完成作业与课堂练习。</p>
+            <div class="hero-actions"><button class="btn btn-accent" id="hero-connect">连接学习通</button><button class="btn btn-ghost-light" id="hero-start">启动自动监控 <span>→</span></button></div>
+            <div class="orbit" aria-hidden="true"><div class="orbit-ring ring-one"></div><div class="orbit-ring ring-two"></div><div class="orbit-core">517</div><span class="orbit-dot dot-one"></span><span class="orbit-dot dot-two"></span></div>
+          </section>
+          <section class="side-stack">
+            <article class="metric-card metric-blue"><div class="metric-label">待处理签到</div><div class="metric-value" id="metric-signs">0</div><p>需要关注的课堂活动</p><button class="metric-link" data-view="signs">查看签到记录 →</button></article>
+            <article class="metric-card metric-mint"><div class="metric-label">待完成作业</div><div class="metric-value" id="metric-homework">0</div><p>按截止时间及时完成</p><button class="metric-link" data-view="homework">整理作业清单 →</button></article>
+          </section>
+        </div>
+        <div class="lower-grid">
+          <section class="panel activity-panel">
+            <div class="panel-head"><div><h3>最近动态</h3><p>自动监控和你的操作都会记录在这里</p></div><button class="text-btn" data-view="logs">全部日志</button></div>
+            <div class="timeline" id="timeline"><div class="empty-state">连接账号后，这里会显示实时学习动态。</div></div>
+          </section>
+          <section class="panel next-panel">
+            <div class="panel-head"><div><h3>下一步</h3><p>让自动监控稳定运行</p></div></div>
+            <ol class="checklist" id="checklist">
+              <li data-step="account"><span class="check-dot">1</span><div><strong>保存学习通账号</strong><small>密码加密存储在本机</small></div></li>
+              <li data-step="courses"><span class="check-dot">2</span><div><strong>同步并选择课程</strong><small>只监控你关心的课堂</small></div></li>
+              <li data-step="monitor"><span class="check-dot">3</span><div><strong>启动自动监控</strong><small>每 60 秒检查一次</small></div></li>
+            </ol>
+            <div class="tip-box"><span>提示</span><p>首次使用建议先开启“签到前确认”，熟悉流程后再改为自动签到。</p></div>
+          </section>
+        </div>
+      </section>
+
+      <section class="view" id="view-courses">
+        <div class="page-heading"><div><p class="date-line">课程</p><h1>选择要监控的课程。</h1><p class="subtitle">只有开启监控的课程会参与自动签到与作业检查。</p></div><button class="btn btn-primary" id="sync-courses">↻ 同步课程</button></div>
+        <div class="toolbar"><label class="search-box"><span>⌕</span><input id="course-search" placeholder="搜索课程名称"></label><span class="result-count" id="course-count"></span></div>
+        <div class="course-grid" id="course-grid"><div class="empty-state panel">还没有课程，点击“同步课程”获取学习通课程列表。</div></div>
+      </section>
+
+      <section class="view" id="view-signs">
+        <div class="page-heading"><div><p class="date-line">课堂活动</p><h1>签到记录。</h1><p class="subtitle">查看每次签到结果，补处理需要确认的活动。</p></div><button class="btn btn-light" data-view="settings">签到偏好</button></div>
+        <div class="filter-row" id="sign-filters"><button class="filter-chip active" data-filter="all">全部</button><button class="filter-chip" data-filter="pending">待处理</button><button class="filter-chip" data-filter="success">已成功</button><button class="filter-chip" data-filter="failed">失败</button></div>
+        <div class="panel table-panel"><table><thead><tr><th>活动</th><th>课程</th><th>类型</th><th>状态</th><th>操作</th></tr></thead><tbody id="sign-table"></tbody></table><div class="empty-state" id="sign-empty">暂无签到活动，启动监控后会在这里显示。</div></div>
+      </section>
+
+      <section class="view" id="view-homework">
+        <div class="page-heading"><div><p class="date-line">作业</p><h1>作业管理。</h1><p class="subtitle">集中查看待完成作业，读取题目并整理答案草稿。</p></div><button class="btn btn-primary" id="sync-homework">↻ 刷新作业</button></div>
+        <div class="info-banner"><span class="info-icon">i</span><p>作业提交涉及平台表单校验。控制台会读取题目并保存答案草稿；提交前请打开学习通核对，避免误交。</p></div>
+        <div class="homework-list" id="homework-list"><div class="empty-state panel">暂无作业记录，扫描课程后会自动汇总。</div></div>
+      </section>
+
+      <section class="view" id="view-quizzes">
+        <div class="page-heading"><div><p class="date-line">课堂小测与随堂练习</p><h1>课堂练习。</h1><p class="subtitle">自动发现小测和随堂练习，读取题目并整理答案草稿。</p></div><button class="btn btn-primary" id="sync-quizzes">↻ 刷新练习</button></div>
+        <div class="info-banner"><span class="info-icon">i</span><p>练习答案不会自动提交。控制台只保存本机草稿，请打开学习通核对后自行提交。</p></div>
+        <div class="homework-list" id="quiz-list"><div class="empty-state panel">暂无课堂练习，扫描课程后会自动汇总。</div></div>
+      </section>
+
+      <section class="view" id="view-settings">
+        <div class="page-heading"><div><p class="date-line">偏好设置</p><h1>按你的节奏运行。</h1><p class="subtitle">设置会立即保存，并应用于下一轮监控。</p></div></div>
+        <form id="settings-form" class="settings-layout">
+          <div class="panel settings-main">
+            <h3>自动监控</h3><div class="form-row"><label>检查间隔（秒）<input type="number" name="poll_interval" min="30" max="3600"></label><label>课程关键词<input name="course_filter" placeholder="例如：517"></label></div>
+            <div class="toggle-row"><div><strong>自动签到</strong><small>检测到有效签到后自动提交</small></div><label class="switch"><input type="checkbox" name="auto_sign"><span></span></label></div>
+            <div class="toggle-row"><div><strong>签到前需要我确认</strong><small>发现签到时只提醒，不自动提交</small></div><label class="switch"><input type="checkbox" name="require_sign_approval"><span></span></label></div>
+            <div class="toggle-row"><div><strong>自动汇总作业</strong><small>扫描课程中的待完成作业</small></div><label class="switch"><input type="checkbox" name="auto_homework"><span></span></label></div>
+            <div class="toggle-row"><div><strong>自动汇总课堂练习</strong><small>扫描课程中的小测和随堂练习并提醒待完成内容</small></div><label class="switch"><input type="checkbox" name="auto_quiz"><span></span></label></div>
+            <h3 class="section-title">签到信息</h3>
+            <div class="form-row"><label>签到姓名<input name="sign_name" placeholder="默认使用账号姓名"></label><label>签到地址<input name="address" placeholder="位置签到使用"></label></div>
+            <div class="form-row"><label>纬度<input type="number" name="latitude" step="0.000001" min="-90" max="90"></label><label>经度<input type="number" name="longitude" step="0.000001" min="-180" max="180"></label></div>
+            <div class="toggle-row"><div><strong>自动整理答案草稿 <span class="beta-tag">AI</span></strong><small>需配置 ANTHROPIC_API_KEY；题目将发送给 Claude，并按 API 用量计费</small></div><label class="switch"><input type="checkbox" name="auto_answer"><span></span></label></div>
+          </div>
+          <div class="panel settings-side"><h3>账号与安全</h3><p class="muted">账号密码使用本机密钥加密后保存。工具不会上传你的账号信息到第三方服务。</p><div class="account-detail" id="settings-account"></div><button type="button" class="btn btn-light full-width" id="change-account">更换账号</button><button type="button" class="btn btn-danger-ghost full-width" id="remove-account">移除本机账号</button><div class="security-note">🔒 请勿分享 data 目录，其中包含加密凭据和学习记录。</div></div>
+          <div class="form-footer"><span id="save-state">设置未修改</span><button class="btn btn-primary" type="submit">保存设置</button></div>
+        </form>
+      </section>
+
+      <section class="view" id="view-logs">
+        <div class="page-heading"><div><p class="date-line">运行日志</p><h1>后台做了什么？</h1><p class="subtitle">登录、扫描、签到和作业检查的关键记录。</p></div><button class="btn btn-light" id="refresh-logs">↻ 刷新</button></div>
+        <div class="panel log-panel" id="log-list"></div>
+      </section>
+    </main>
+  </div>
+
+  <dialog id="account-modal" class="modal">
+    <form id="account-form">
+      <div class="modal-head"><div><p class="date-line">安全连接</p><h2>保存学习通账号</h2></div><button type="button" class="close-btn" data-close="account-modal" aria-label="关闭">×</button></div>
+      <p class="modal-copy">账号仅保存在当前电脑，用于自动登录学习通。</p>
+      <label class="field">手机号 / 学号<input name="username" autocomplete="username" required placeholder="请输入学习通账号"></label>
+      <label class="field">密码<input name="password" type="password" autocomplete="current-password" required placeholder="请输入学习通密码"></label>
+      <div class="form-error" id="account-error"></div>
+      <button class="btn btn-primary full-width" type="submit">加密保存并登录</button>
+      <p class="modal-foot">登录过程直接连接 passport2.chaoxing.com</p>
+    </form>
+  </dialog>
+
+  <dialog id="detail-modal" class="modal modal-wide">
+    <div class="modal-head"><div><p class="date-line" id="detail-kind">作业详情</p><h2 id="detail-title">题目与答案</h2></div><button type="button" class="close-btn" data-close="detail-modal" aria-label="关闭">×</button></div>
+    <div id="detail-content" class="detail-content"></div>
+    <label class="field">答案草稿（每行：题目编号 = 答案）<textarea id="answer-editor" rows="7" placeholder="1 = A&#10;2 = 我的答案"></textarea></label>
+    <div class="modal-actions"><button class="btn btn-light" id="generate-answers">AI 生成草稿</button><a class="btn btn-light" id="platform-link" href="https://mobile.chaoxing.com/" target="_blank" rel="noopener">打开学习通核对 ↗</a><button class="btn btn-primary" id="save-answers">保存答案草稿</button></div>
+  </dialog>
+
+  <dialog id="sign-modal" class="modal modal-small">
+    <form id="sign-form">
+      <div class="modal-head"><div><p class="date-line">课堂签到</p><h2 id="sign-title">提交签到</h2></div><button type="button" class="close-btn" data-close="sign-modal" aria-label="关闭">×</button></div>
+      <div id="sign-extra">
+        <label class="field" id="sign-code-field">签到码<input name="sign_code" maxlength="32" placeholder="请输入老师公布的签到码"></label>
+        <div class="field" id="sign-enc-field">
+          <label for="sign-enc">二维码链接或 enc 参数</label>
+          <textarea id="sign-enc" name="enc" rows="3" maxlength="4096" placeholder="粘贴二维码链接，或直接粘贴 enc 值"></textarea>
+          <div class="qr-actions"><label class="btn btn-light qr-file">选择二维码图片<input type="file" id="sign-qr-file" accept="image/*"></label><button type="button" class="btn btn-light" id="sign-qr-decode">识别二维码</button></div>
+          <small class="field-hint" id="sign-qr-status">识别结果只在本机处理，不会保存图片。</small>
+        </div>
+        <label class="check-row" id="sign-location-toggle"><input type="checkbox" id="sign-use-location"><span><strong>同时使用位置</strong><small>用于“二维码＋位置”“手势＋位置”或“签到码＋位置”签到</small></span></label>
+        <div class="form-row" id="sign-location-fields">
+          <label>纬度<input type="number" name="latitude" step="0.000001" min="-90" max="90"></label>
+          <label>经度<input type="number" name="longitude" step="0.000001" min="-180" max="180"></label>
+          <label class="location-address">签到地址<input name="address" maxlength="200" placeholder="例如：南京大学鼓楼校区"></label>
+        </div>
+      </div>
+      <p class="modal-copy" id="sign-help"></p>
+      <div class="modal-actions"><button type="button" class="btn btn-light" data-close="sign-modal">取消</button><button class="btn btn-primary" type="submit">确认签到</button></div>
+    </form>
+  </dialog>
+  <dialog id="confirm-modal" class="modal modal-small"><div class="modal-head"><h2 id="confirm-title">确认操作</h2></div><p id="confirm-copy" class="modal-copy"></p><div class="modal-actions"><button class="btn btn-light" id="confirm-cancel">取消</button><button class="btn btn-primary" id="confirm-ok">确认</button></div></dialog>
+  <div id="toast" class="toast" role="status"></div>
+  <script src="/static/vendor/jsQR.js"></script>
+  <script src="/static/app.js"></script>
+</body>
+</html>
