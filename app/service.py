@@ -20,6 +20,12 @@ DEFAULT_SETTINGS = {
     "require_sign_approval": False,
     "auto_answer": False,
     "auto_quiz": True,
+    "allow_quiz_submit": False,
+    "auto_quiz_submit": False,
+    "ai_provider": "openai-compatible",
+    "ai_base_url": "http://127.0.0.1:8317/v1",
+    "ai_api_key": "",
+    "ai_model": "gpt-4o-mini",
     "latitude": -1,
     "longitude": -1,
     "address": "",
@@ -42,7 +48,7 @@ class AutomationService:
     def settings(self) -> dict:
         values = get_settings()
         return {
-            key: (values.get(key, default) if key not in ("auto_sign", "auto_homework", "require_sign_approval", "auto_answer", "auto_quiz")
+            key: (values.get(key, default) if key not in ("auto_sign", "auto_homework", "require_sign_approval", "auto_answer", "auto_quiz", "allow_quiz_submit", "auto_quiz_submit")
                   else values.get(key, str(default)).lower() == "true")
             for key, default in DEFAULT_SETTINGS.items()
         }
@@ -228,7 +234,7 @@ class AutomationService:
                             )
                         if work["status"] == "pending":
                             result["new_homework"] += 1
-                            if settings["auto_answer"] and os.environ.get("ANTHROPIC_API_KEY"):
+                            if settings["auto_answer"] and (settings.get("ai_api_key") or os.environ.get("OPENAI_API_KEY") or os.environ.get("ANTHROPIC_API_KEY")):
                                 with db() as conn:
                                     saved = conn.execute(
                                         "SELECT id, detail FROM homework WHERE work_id=? AND course_id=? AND class_id=?",
@@ -257,7 +263,7 @@ class AutomationService:
                             )
                         if quiz["status"] == "pending":
                             result["new_quizzes"] += 1
-                            if settings["auto_answer"] and os.environ.get("ANTHROPIC_API_KEY"):
+                            if settings["auto_answer"] and (settings.get("ai_api_key") or os.environ.get("OPENAI_API_KEY") or os.environ.get("ANTHROPIC_API_KEY")):
                                 with db() as conn:
                                     saved = conn.execute(
                                         "SELECT id, detail FROM quizzes WHERE quiz_id=? AND course_id=? AND class_id=?",
@@ -266,7 +272,9 @@ class AutomationService:
                                     has_answer = conn.execute("SELECT 1 FROM quiz_answers WHERE quiz_id=? LIMIT 1", (saved["id"],)).fetchone()
                                 if not has_answer and not json.loads(saved["detail"]).get("auto_draft_attempted"):
                                     try:
-                                        self.generate_quiz_answers(saved["id"])
+                                        generated = self.generate_quiz_answers(saved["id"])
+                                        if settings["allow_quiz_submit"] and settings["auto_quiz_submit"]:
+                                            self.submit_quiz_answers(saved["id"], generated["answers"], automated=True)
                                     except HTTPException as exc:
                                         with db() as conn:
                                             detail = json.loads(saved["detail"])
@@ -355,7 +363,10 @@ class AutomationService:
         with db() as conn:
             old = json.loads(row["detail"])
             old.update(detail)
-            conn.execute("UPDATE quizzes SET detail=? WHERE id=?", (json.dumps(old, ensure_ascii=False), quiz_id))
+            conn.execute(
+                "UPDATE quizzes SET detail=?, url=COALESCE(NULLIF(?, ''), url) WHERE id=?",
+                (json.dumps(old, ensure_ascii=False), detail.get("url", ""), quiz_id),
+            )
         return detail
 
     def save_quiz_answers(self, quiz_id: int, answers: dict[str, str]) -> dict:
@@ -367,6 +378,29 @@ class AutomationService:
         log("INFO", f"已保存课堂小测 {quiz_id} 的答案草稿")
         return {"saved": True, "submitted_to_platform": False}
 
+    def submit_quiz_answers(self, quiz_id: int, answers: dict[str, str], automated: bool = False) -> dict:
+        settings = self.settings
+        if not settings["allow_quiz_submit"]:
+            raise HTTPException(403, "提交功能尚未开启，请先在偏好设置中打开“允许提交小测到学习通”")
+        with db() as conn:
+            row = conn.execute("SELECT * FROM quizzes WHERE id=?", (quiz_id,)).fetchone()
+        if not row:
+            raise HTTPException(404, "课堂小测不存在")
+        quiz = dict(row)
+        try:
+            result = self.client.submit_quiz(quiz, answers)
+        except ChaoxingError as exc:
+            log("WARNING", f"课堂小测 {quiz['title']} 提交失败：{exc}")
+            raise HTTPException(400, str(exc)) from exc
+        with db() as conn:
+            detail = json.loads(quiz["detail"] or "{}")
+            detail["submitted_to_platform"] = True
+            detail["submitted_automatically"] = automated
+            conn.execute("UPDATE quizzes SET status='submitted', detail=? WHERE id=?", (json.dumps(detail, ensure_ascii=False), quiz_id))
+            conn.execute("INSERT INTO quiz_answers(quiz_id, payload) VALUES (?, ?)", (quiz_id, json.dumps(answers, ensure_ascii=False)))
+        log("INFO", f"课堂小测 {quiz['title']} 已提交到学习通" + ("（自动）" if automated else ""))
+        return {"submitted": True, "submitted_to_platform": True, "result": result}
+
     def generate_quiz_answers(self, quiz_id: int) -> dict:
         from .answer_assist import AnswerAssistantError, generate_answer_draft, parse_answer_lines
 
@@ -376,10 +410,10 @@ class AutomationService:
             raise HTTPException(404, "课堂小测不存在")
         quiz = dict(row)
         detail = json.loads(quiz["detail"])
-        content = detail.get("text", "")
-        if not content:
+        is_activity_quiz = str(quiz.get("quiz_id", "")).startswith("activity:")
+        if is_activity_quiz or not detail.get("question_items"):
             detail = self.sync_quiz_detail(quiz_id)
-            content = detail.get("text", "")
+        content = json.dumps(detail.get("question_items"), ensure_ascii=False, indent=2) if detail.get("question_items") else detail.get("text", "")
         try:
             draft = generate_answer_draft(content[:18000], f"课堂小测：{quiz['title']}")
             answers = parse_answer_lines(draft)

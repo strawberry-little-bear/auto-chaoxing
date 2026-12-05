@@ -26,6 +26,66 @@ class LoginError(ChaoxingError):
 
 SIGN_TYPES = {0: "普通签到", 2: "二维码签到", 3: "手势签到", 4: "位置签到", 5: "签到码签到"}
 
+PRACTICE_KEYWORDS = ("随堂练习", "课堂练习", "章节练习", "随堂测验", "课堂测验", "练习")
+QUIZ_KEYWORDS = ("课堂小测", "小测", "测验")
+QUIZ_FIELD_NAMES = ("activeType", "activityType", "taskType", "contentType", "type", "module", "sourceType")
+QUIZ_TYPE_LABELS = {
+    0: "单选题", 1: "多选题", 2: "填空题", 3: "判断题", 4: "简答题", 5: "名词解释题",
+    6: "论述题", 7: "计算题", 9: "录音题", 10: "信息题", 16: "判断题", 18: "口语题",
+}
+
+
+def _as_int(value: Any) -> int | None:
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _timestamp(value: Any) -> float:
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return 0
+    return number / 1000 if number > 10_000_000_000 else number
+
+
+def _activity_title(item: dict) -> str:
+    for key in ("nameOne", "name", "title", "activityName"):
+        value = str(item.get(key) or "").strip()
+        if value:
+            return value
+    return "课堂活动"
+
+
+def _activity_kind(item: dict, title: str, other_id: int | None) -> str | None:
+    if other_id in SIGN_TYPES:
+        return sign_kind_label(other_id)
+
+    # 课堂小测的活动列表记录在不同版本接口中没有统一的 otherId；
+    # 有些版本只返回标题或 activityType/taskType 等类型字段。
+    searchable = " ".join(
+        str(item.get(key) or "") for key in ("nameOne", "nameTwo", "nameThree", "nameFour", *QUIZ_FIELD_NAMES, "description", "remark")
+    ).lower()
+    if any(keyword in searchable for keyword in (*PRACTICE_KEYWORDS, *QUIZ_KEYWORDS)) or any(
+        keyword in searchable for keyword in ("quiz", "exam", "test", "practice")
+    ):
+        return "随堂练习" if any(keyword in searchable for keyword in PRACTICE_KEYWORDS) else "课堂小测"
+
+    # 学习通新活动记录会把课堂小测作为 unknown activity 返回：
+    # otherId 为空、存在课堂活动类型字段、且活动仍处于开放状态。
+    # 没有类型线索时保留为 None，避免把抢答、选人等活动误收为小测。
+    if other_id is None and any(str(item.get(key) or "").strip() for key in QUIZ_FIELD_NAMES):
+        return "课堂小测"
+    return None
+
+
+def _quiz_type_label(value: Any) -> str:
+    try:
+        return QUIZ_TYPE_LABELS.get(int(value), "其他题型")
+    except (TypeError, ValueError):
+        return "其他题型"
+
 
 def encrypt_password(password: str) -> str:
     cipher = DES.new(b"u2oh6Vu^", DES.MODE_ECB)
@@ -154,7 +214,10 @@ class ChaoxingClient:
                 response.raise_for_status()
                 return response
             except httpx.HTTPStatusError as exc:
-                raise ChaoxingError(f"学习通接口返回 HTTP {exc.response.status_code}") from exc
+                endpoint = url.split("?", 1)[0]
+                raise ChaoxingError(
+                    f"学习通接口返回 HTTP {exc.response.status_code}：{method.upper()} {endpoint}"
+                ) from exc
             except httpx.ConnectError as exc:
                 if attempt == 1:
                     raise ChaoxingError(f"无法连接学习通：{type(exc).__name__}") from exc
@@ -278,7 +341,6 @@ class ChaoxingClient:
 
     def _gesture_pre_sign(self, activity: dict) -> None:
         active_id = activity["active_id"]
-        detail = activity.get("detail", {})
         params = {
             "courseId": activity.get("course_id", ""),
             "classId": activity.get("class_id", ""),
@@ -287,14 +349,14 @@ class ChaoxingClient:
             "sys": "1",
             "ls": "1",
             "appType": "15",
+            "tid": "",
             "uid": self.uid,
-            "isTeacherViewOpen": "0",
+            "ut": "s",
         }
         self._request(
-            "POST",
-            "https://data-xxt.aichaoxing.com/newsign/preSign",
+            "GET",
+            "https://mobilelearn.chaoxing.com/newsign/preSign",
             params=params,
-            data={"ext": str(detail.get("extContent") or activity.get("ext_content") or "")},
             headers={
                 "X-Requested-With": "XMLHttpRequest",
                 "Referer": "https://mobilelearn.chaoxing.com/",
@@ -331,25 +393,19 @@ class ChaoxingClient:
         for item in items:
             if item.get("status") != 1:
                 continue
-            try:
-                other_id = int(item.get("otherId"))
-            except (TypeError, ValueError):
-                continue
+            other_id = _as_int(item.get("otherId"))
             active_id = str(item.get("id") or item.get("activeId") or "")
             if not active_id:
                 continue
-            if other_id not in SIGN_TYPES:
-                title = str(item.get("nameOne") or "课堂活动")
-                practice_keywords = ("随堂练习", "课堂练习", "章节练习", "随堂测验", "课堂测验")
-                quiz_keywords = ("小测", "测验")
-                if not any(keyword in title for keyword in (*practice_keywords, *quiz_keywords)):
-                    continue
-                kind = "随堂练习" if any(keyword in title for keyword in practice_keywords) else "课堂小测"
+            title = _activity_title(item)
+            kind = _activity_kind(item, title, other_id)
+            if kind is None:
+                continue
+            if kind in ("课堂小测", "随堂练习"):
                 requires_location = False
                 location: dict[str, Any] = {}
                 metadata = item
             else:
-                title = str(item.get("nameOne") or "签到活动")
                 metadata = item
                 try:
                     metadata = {**item, **self.active_info(active_id)}
@@ -357,12 +413,13 @@ class ChaoxingClient:
                     pass
                 requires_location, location = _location_metadata(metadata, title)
                 kind = sign_kind_label(other_id, requires_location)
-            started = item.get("startTime") or 0
-            try:
-                started_at = float(started) / 1000 if float(started) > 10_000_000_000 else float(started)
-            except (TypeError, ValueError):
-                started_at = 0
-            if started_at and time.time() - started_at > 7200 and item.get("status") == 1:
+            started_at = _timestamp(item.get("startTime"))
+            end_at = _timestamp(item.get("endTime"))
+            # 有些课堂小测可以开放一天以上。开始时间超过两小时不代表已结束，
+            # 只有明确超过截止时间才丢弃；没有截止时间时才使用两小时兜底。
+            if end_at and time.time() > end_at:
+                continue
+            if not end_at and started_at and time.time() - started_at > 7200:
                 continue
             result.append({
                 "active_id": active_id,
@@ -374,6 +431,7 @@ class ChaoxingClient:
                 "start_time": item.get("startTime"),
                 "detail": {
                     "other_id": other_id,
+                        "activity_type": {key: item.get(key) for key in QUIZ_FIELD_NAMES if item.get(key) not in (None, "")},
                     "url": metadata.get("url") or "",
                     "if_signed": item.get("isSigned") or 0,
                     "end_time": metadata.get("endTime") or item.get("endTime") or "",
@@ -431,7 +489,6 @@ class ChaoxingClient:
         sign_code = str(sign_code or "").strip()
         if other_id == 3:
             self._gesture_pre_sign(activity)
-            gesture_token = self.gesture_token(active_id)
         else:
             try:
                 pre_sign_params: dict[str, Any] = {"id": active_id}
@@ -452,9 +509,9 @@ class ChaoxingClient:
                 time.sleep(0.5)
         params = self._sign_common(activity)
         if other_id in (3, 5):
-            credential = gesture_token if other_id == 3 else sign_code
+            credential = sign_code
             if not credential:
-                raise ChaoxingError("该签到需要签到码，请在活动详情中填写后重试")
+                raise ChaoxingError("手势签到需要填写手势轨迹编码，请在签到窗口中输入后重试" if other_id == 3 else "该签到需要签到码，请在活动详情中填写后重试")
             check = self._request(
                 "GET",
                 "https://mobilelearn.chaoxing.com/widget/sign/pcStuSignController/checkSignCode",
@@ -526,6 +583,8 @@ class ChaoxingClient:
         else:
             response = self._request("GET", "https://mobilelearn.chaoxing.com/pptSign/stuSignajax", params=params)
         result = text(response).strip()
+        if result in {"success", "success2"}:
+            return "签到成功"
         if result != "success":
             if "已经" in result or "已签到" in result:
                 return "已经签到，无需重复提交"
@@ -621,26 +680,186 @@ class ChaoxingClient:
     def quiz_detail(self, quiz: dict) -> dict:
         self.ensure_login()
         url = quiz.get("url")
-        if not url:
-            raise ChaoxingError("课堂小测详情链接缺失")
-        response = self._request("GET", url)
-        soup = BeautifulSoup(text(response), "html.parser")
-        for tag in soup(["script", "style"]):
-            tag.decompose()
-        page_text = soup.get_text("\n", strip=True)
-        questions = []
-        for node in soup.select(".question-list, .question, .questionLi, .TiMu, .qt, .question-item, .exam-question"):
-            question_text = node.get_text(" ", strip=True)
-            if 3 < len(question_text) < 5000 and question_text not in questions:
-                questions.append(question_text)
-        if not questions:
-            lines = [line.strip() for line in page_text.splitlines() if line.strip()]
-            questions = lines[:100]
+        active_id = str(quiz.get("quiz_id", "")).removeprefix("activity:")
+        platform_url = url
+        questions: list[str] = []
+        question_items: list[dict] = []
+        if active_id and str(quiz.get("quiz_id", "")).startswith("activity:"):
+            response = self._request(
+                "GET",
+                "https://mobilelearn.chaoxing.com/v2/apis/studentQuestion/getAnswerResult",
+                params={"activeId": active_id},
+            )
+            payload = as_json(response)
+            if not isinstance(payload, dict) or payload.get("result") != 1:
+                raise ChaoxingError(str((payload or {}).get("errorMsg") or "课堂小测题目读取失败"))
+            data = payload.get("data") or {}
+            question_items = data.get("questionList") or []
+            active = data.get("active") or {}
+            course_id = quiz.get("course_id") or active.get("courseId") or ""
+            class_id = quiz.get("class_id") or active.get("clazzid") or ""
+            platform_url = (
+                "https://mobilelearn.chaoxing.com/page/quiz/stu/quizStudentQuestion"
+                f"?courseId={course_id}&classId={class_id}&activeId={active_id}&fid=0&viewType=2"
+            )
+            raw_question_items = question_items
+            question_items = []
+            for index, item in enumerate(raw_question_items, 1):
+                content = BeautifulSoup(str(item.get("content") or ""), "html.parser").get_text(" ", strip=True)
+                options = item.get("options") or item.get("answer") or []
+                if isinstance(options, str):
+                    try:
+                        options = json.loads(options)
+                    except ValueError:
+                        options = []
+                safe_options = []
+                option_text = []
+                for option in options if isinstance(options, list) else []:
+                    if isinstance(option, dict):
+                        name = str(option.get("name") or "").strip()
+                        value = BeautifulSoup(str(option.get("content") or ""), "html.parser").get_text(" ", strip=True)
+                        safe_options.append({"name": name, "content": value})
+                        option_text.append(f"{name}. {value}" if name else value)
+                question_items.append({
+                    "number": index,
+                    "type": item.get("type"),
+                    "type_label": _quiz_type_label(item.get("type")),
+                    "content": content,
+                    "options": safe_options,
+                })
+                question = f"{index}. {content}"
+                if option_text:
+                    question += "\n" + "\n".join(option_text)
+                if content or option_text:
+                    questions.append(question)
+            page_text = "\n\n".join(questions)
+        else:
+            response = self._request("GET", url)
+            soup = BeautifulSoup(text(response), "html.parser")
+            for tag in soup(["script", "style"]):
+                tag.decompose()
+            page_text = soup.get_text("\n", strip=True)
+            for node in soup.select(".question-list, .question, .questionLi, .TiMu, .qt, .question-item, .exam-question"):
+                question_text = node.get_text(" ", strip=True)
+                if 3 < len(question_text) < 5000 and question_text not in questions:
+                    questions.append(question_text)
+            if not questions:
+                lines = [line.strip() for line in page_text.splitlines() if line.strip()]
+                questions = lines[:100]
         return {
             "text": page_text[:20000],
             "questions": questions[:100],
-            "kind": "随堂练习" if soup.select_one(".top-box") else "课堂小测",
+            "question_items": question_items[:100],
+            "kind": "课堂小测",
+            "url": platform_url or "https://mobile.chaoxing.com/",
         }
+
+    def _quiz_question_list(self, active_id: str) -> list[dict]:
+        """Read the full student question objects used by the native submit page."""
+        response = self._request(
+            "GET",
+            "https://mobilelearn.chaoxing.com/v2/apis/quiz/quizDetail2",
+            params={
+                "activeId": active_id,
+                "moreClassAttendEnc": "",
+                "DB_STRATEGY": "PRIMARY_KEY",
+                "STRATEGY_PARA": "activeId",
+            },
+            headers={"Referer": "https://mobilelearn.chaoxing.com/"},
+        )
+        payload = as_json(response)
+        if not isinstance(payload, dict) or payload.get("result") != 1:
+            raise ChaoxingError(str((payload or {}).get("errorMsg") or "课堂小测提交页面读取失败"))
+        data = payload.get("data") or {}
+        question_list = data.get("questionlist") or data.get("questionList") or []
+        if not isinstance(question_list, list) or not question_list:
+            raise ChaoxingError("学习通没有返回可提交的题目")
+        return [dict(item) for item in question_list if isinstance(item, dict)]
+
+    @staticmethod
+    def _answer_for_question(question: dict, value: str) -> dict:
+        question_type = _as_int(question.get("type"))
+        value = str(value or "").strip()
+        if question_type in (0, 1, 3, 16):
+            person_answer = dict(question.get("personAnswer") or {})
+            options = question.get("answer") if isinstance(question.get("answer"), list) else []
+            option_names = {str(option.get("name") or "").strip() for option in options if isinstance(option, dict)}
+            option_names.discard("")
+            # The UI accepts “正确/错误” for judgment questions. The platform
+            # actually expects the option name, which can be A/B on some quizzes.
+            if question_type in (3, 16) and value in {"正确", "错误", "对", "错", "true", "false", "True", "False"}:
+                wanted = "正确" if value in {"正确", "对", "true", "True"} else "错误"
+                for option in options:
+                    if not isinstance(option, dict):
+                        continue
+                    content = BeautifulSoup(str(option.get("content") or ""), "html.parser").get_text(" ", strip=True)
+                    if content in {wanted, "对" if wanted == "正确" else "错"}:
+                        value = str(option.get("name") or value).strip()
+                        break
+            elif question_type == 1 and "," in value:
+                value = "".join(part.strip() for part in value.split(","))
+            if option_names and question_type in (0, 1, 3, 16):
+                selected = list(value) if question_type == 1 and value.isalpha() else [value]
+                if all(item in option_names for item in selected):
+                    value = "".join(selected) if question_type == 1 else selected[0]
+            person_answer["myoption"] = value
+            return person_answer
+        if question_type in (2, 9, 10):
+            definitions = question.get("answer")
+            definitions = definitions if isinstance(definitions, list) else []
+            parts = [part.strip() for part in re.split(r"\s*\|\s*|\r?\n", value)]
+            if not parts:
+                parts = [value]
+            blank_answer = []
+            count = len(definitions) or 1
+            for index in range(count):
+                definition = definitions[index] if index < len(definitions) else {}
+                name = str(definition.get("name") or index + 1) if isinstance(definition, dict) else str(index + 1)
+                blank_answer.append({"name": name, "content": parts[index] if index < len(parts) else ""})
+            return {"blankAnswer": blank_answer}
+        return {"content": value, "recs": []}
+
+    def submit_quiz(self, quiz: dict, answers: dict[str, str]) -> dict:
+        self.ensure_login()
+        quiz_id = str(quiz.get("quiz_id") or "")
+        active_id = quiz_id.removeprefix("activity:")
+        if not active_id:
+            raise ChaoxingError("课堂小测缺少 activeId，无法提交")
+        question_list = self._quiz_question_list(active_id)
+        missing = []
+        payload = []
+        for index, question in enumerate(question_list, 1):
+            value = answers.get(str(index))
+            if value is None:
+                value = answers.get(str(question.get("id")), "")
+            value = str(value or "").strip()
+            if not value:
+                missing.append(str(index))
+            question["personAnswer"] = self._answer_for_question(question, value)
+            payload.append(question)
+        if missing:
+            raise ChaoxingError("还有未填写的题目：" + ", ".join(missing))
+        endpoint = "reDoQuestionAnswering" if str(quiz.get("status")) == "submitted" else "doQuestionAnswering"
+        response = self._request(
+            "POST",
+            f"https://mobilelearn.chaoxing.com/v2/apis/studentQuestion/{endpoint}",
+            params={
+                "activeId": active_id,
+                "courseId": quiz.get("course_id") or "",
+                "classId": quiz.get("class_id") or "",
+                "DB_STRATEGY": "PRIMARY_KEY",
+                "STRATEGY_PARA": "activeId",
+            },
+            headers={
+                "Content-Type": "application/json",
+                "Referer": "https://mobilelearn.chaoxing.com/page/quiz/stu/answerQuestion2",
+            },
+            json=payload,
+        )
+        result = as_json(response)
+        if not isinstance(result, dict) or result.get("result") != 1:
+            raise ChaoxingError(str((result or {}).get("errorMsg") or "学习通拒绝了课堂小测提交"))
+        return result
 
     def homework_detail(self, work: dict) -> dict:
         self.ensure_login()

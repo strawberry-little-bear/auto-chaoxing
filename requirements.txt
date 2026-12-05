@@ -1,4 +1,6 @@
 fastapi>=0.115,<1
+# FastAPI 0.165.x still calls the pre-1.46 positional OpenTelemetry API.
+opentelemetry-api<1.46
 uvicorn[standard]>=0.30,<1
 httpx>=0.27,<1
 cryptography>=43,<52

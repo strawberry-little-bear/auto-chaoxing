@@ -99,7 +99,8 @@ def db():
 DEFAULT_SETTINGS = {
     "poll_interval": "60", "course_filter": "517", "auto_sign": "true", "auto_homework": "true",
     "require_sign_approval": "false", "auto_answer": "false", "latitude": "-1", "longitude": "-1",
-    "auto_quiz": "true", "address": "", "sign_name": "",
+    "auto_quiz": "true", "allow_quiz_submit": "false", "auto_quiz_submit": "false", "address": "", "sign_name": "",
+    "ai_provider": "openai-compatible", "ai_base_url": "http://127.0.0.1:8317/v1", "ai_api_key": "", "ai_model": "gpt-4o-mini",
 }
 
 

@@ -14,6 +14,12 @@ class SettingsIn(BaseModel):
     require_sign_approval: bool = False
     auto_answer: bool = False
     auto_quiz: bool = True
+    allow_quiz_submit: bool = False
+    auto_quiz_submit: bool = False
+    ai_provider: str = Field(default="openai-compatible", max_length=40)
+    ai_base_url: str = Field(default="http://127.0.0.1:8317/v1", max_length=500)
+    ai_api_key: str = Field(default="", max_length=500)
+    ai_model: str = Field(default="gpt-4o-mini", max_length=200)
     latitude: float = Field(default=-1, ge=-90, le=90)
     longitude: float = Field(default=-1, ge=-180, le=180)
     address: str = Field(default="", max_length=200)

@@ -160,6 +160,11 @@ def generate_quiz_answers(quiz_id: int):
     return service.generate_quiz_answers(quiz_id)
 
 
+@app.post("/api/quizzes/{quiz_id}/submit")
+def submit_quiz_answers(quiz_id: int, payload: AnswerIn):
+    return service.submit_quiz_answers(quiz_id, payload.answers)
+
+
 @app.get("/api/quizzes/{quiz_id}/answers")
 def quiz_answer_history(quiz_id: int):
     with db() as conn:

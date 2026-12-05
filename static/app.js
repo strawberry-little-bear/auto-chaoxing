@@ -1,6 +1,9 @@
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
-const state = { status: {}, account: {}, settings: {}, courses: [], activities: [], homework: [], quizzes: [], logs: [], currentView: 'overview', signFilter: 'all', activeHomework: null, activeQuiz: null, activeSign: null, confirmAction: null };
+const notificationStorageKey = 'auto-chaoxing-seen-items';
+let savedNotificationIds = {};
+try { savedNotificationIds = JSON.parse(localStorage.getItem(notificationStorageKey) || '{}') || {}; } catch { savedNotificationIds = {}; }
+const state = { status: {}, account: {}, settings: {}, courses: [], activities: [], homework: [], quizzes: [], logs: [], currentView: 'overview', signFilter: 'all', activeHomework: null, activeQuiz: null, activeSign: null, confirmAction: null, seenItems: { activities: Array.isArray(savedNotificationIds.activities) ? savedNotificationIds.activities : null, homework: Array.isArray(savedNotificationIds.homework) ? savedNotificationIds.homework : null, quizzes: Array.isArray(savedNotificationIds.quizzes) ? savedNotificationIds.quizzes : null }, notificationQueue: [] };
 const titles = { overview: '学习总览', courses: '我的课程', signs: '签到记录', homework: '作业管理', quizzes: '课堂练习', settings: '偏好设置', logs: '运行日志' };
 const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -42,12 +45,31 @@ function askConfirm(title, copy, action) {
   openModal('confirm-modal');
 }
 
-async function refresh(quiet = false) {
+function notifyNewItems(kind, items, enabled) {
+  const ids = items.map((item) => String(item.id));
+  const previous = state.seenItems[kind];
+  const fresh = previous === null ? [] : items.filter((item) => !previous.includes(String(item.id)));
+  state.seenItems[kind] = ids;
+  try { localStorage.setItem(notificationStorageKey, JSON.stringify(state.seenItems)); } catch { /* Notifications still work for this page session. */ }
+  if (!enabled || !fresh.length) return;
+  const labels = { activities: '新签到', homework: '新作业', quizzes: '新课堂练习' };
+  state.notificationQueue.push(...fresh.map((item) => ({
+    kind: labels[kind],
+    title: item.title || (kind === 'activities' ? item.kind : '未命名'),
+    course: item.course_id ? `课程 ${item.course_id}` : '',
+  })));
+  $('#notification-list').innerHTML = state.notificationQueue.map((item) => `<li><strong>${escapeHtml(item.kind)}</strong><span>${escapeHtml(item.title)}</span>${item.course ? `<small>${escapeHtml(item.course)}</small>` : ''}</li>`).join('');
+  $('#notification-count').textContent = `发现 ${state.notificationQueue.length} 项新内容`;
+  openModal('notification-modal');
+}
+
+async function refresh(quiet = false, notifyNew = false) {
   try {
     const [status, account, settings] = await Promise.all([api('/status'), api('/account'), api('/settings')]);
     Object.assign(state, { status, account, settings });
     renderStatus();
-    if (!quiet) await Promise.all([loadCourses(), loadActivities(), loadHomework(), loadQuizzes(), loadLogs()]);
+    if (!quiet) await Promise.all([loadCourses(), loadActivities(notifyNew), loadHomework(notifyNew), loadQuizzes(notifyNew), loadLogs()]);
+    else await Promise.all([loadActivities(true), loadHomework(true), loadQuizzes(true)]);
   } catch (error) { if (!quiet) toast(error.message, true); }
 }
 
@@ -84,10 +106,59 @@ function renderStatus() {
 }
 
 async function loadCourses() { state.courses = await api('/courses'); renderCourses(); }
-async function loadActivities() { state.activities = await api('/activities'); renderSigns(); }
-async function loadHomework() { state.homework = await api('/homework'); renderHomework(); }
-async function loadQuizzes() { state.quizzes = await api('/quizzes'); renderQuizzes(); }
+async function loadActivities(notify = false) { state.activities = await api('/activities'); notifyNewItems('activities', state.activities, notify); renderSigns(); }
+async function loadHomework(notify = false) { state.homework = await api('/homework'); notifyNewItems('homework', state.homework, notify); renderHomework(); }
+async function loadQuizzes(notify = false) { state.quizzes = await api('/quizzes'); notifyNewItems('quizzes', state.quizzes, notify); renderQuizzes(); }
 async function loadLogs() { state.logs = await api('/logs'); renderLogs(); }
+
+function renderQuestionAnswers(detail, answers = {}) {
+  const items = Array.isArray(detail.question_items) ? detail.question_items : [];
+  const list = $('#question-answer-list');
+  const legacy = $('#legacy-answer-field');
+  if (!items.length) {
+    list.innerHTML = '';
+    list.style.display = 'none';
+    legacy.style.display = 'flex';
+    $('#detail-content').style.display = 'block';
+    return;
+  }
+  legacy.style.display = 'none';
+  $('#detail-content').style.display = 'none';
+  list.style.display = 'grid';
+  list.innerHTML = items.map((item) => {
+    const type = Number(item.type);
+    const subjective = [4, 5, 6, 7, 18].includes(type);
+    const options = (item.options || []).map((option) => `<li><strong>${escapeHtml(option.name || '')}</strong>${escapeHtml(option.content || '')}</li>`).join('');
+    const value = answers[String(item.number)] || '';
+    const control = subjective
+      ? `<textarea data-question-answer="${item.number}" rows="4" placeholder="请输入这道题的完整答案">${escapeHtml(value)}</textarea>`
+      : `<input data-question-answer="${item.number}" value="${escapeHtml(value)}" placeholder="${type === 1 ? '例如：ABC' : type === 3 || type === 16 ? '请输入：正确 或 错误' : type === 2 ? '请输入填空答案' : '请输入选项字母'}">`;
+    return `<article class="question-answer-card"><div class="question-meta"><span>第 ${item.number} 题</span><strong>${escapeHtml(item.type_label || '其他题型')}</strong></div><div class="question-prompt">${escapeHtml(item.content || '未读取到题干')}</div>${options ? `<ul class="question-options">${options}</ul>` : ''}<label class="question-answer-field">答案${control}</label></article>`;
+  }).join('');
+}
+
+function collectQuestionAnswers() {
+  const answers = {};
+  $$('[data-question-answer]').forEach((input) => {
+    const value = input.value.trim();
+    if (value) answers[input.dataset.questionAnswer] = value;
+  });
+  return answers;
+}
+
+function fillQuestionAnswers(answers = {}) {
+  $$('[data-question-answer]').forEach((input) => {
+    input.value = answers[String(input.dataset.questionAnswer)] || '';
+  });
+}
+
+function updateQuizSubmitButton() {
+  const button = $('#submit-quiz');
+  if (!button) return;
+  const enabled = Boolean(state.activeQuiz && state.settings.allow_quiz_submit);
+  button.hidden = !enabled;
+  button.textContent = '提交到学习通';
+}
 
 function formatTime(value) {
   if (!value) return '—';
@@ -171,7 +242,7 @@ $('#open-course-settings').addEventListener('click', () => showView('courses'));
 $('#scan-btn').addEventListener('click', async () => {
   if (!state.account.authenticated) { openModal('account-modal'); return; }
   const button = $('#scan-btn'); button.disabled = true; button.textContent = '正在扫描…';
-  try { const result = await api('/scan', { method: 'POST' }); toast(`扫描完成：${result.new_signs} 个签到，${result.new_homework} 个作业，${result.new_quizzes} 个练习`); await refresh(); }
+  try { const result = await api('/scan', { method: 'POST' }); toast(`扫描完成：${result.new_signs} 个签到，${result.new_homework} 个作业，${result.new_quizzes} 个练习`); await refresh(false, true); }
   catch (error) { toast(error.message, true); }
   finally { button.disabled = false; button.innerHTML = '<span>↻</span>立即扫描'; }
 });
@@ -223,9 +294,12 @@ function openSignModal(activity) {
   state.qrActiveId = '';
   form.reset();
   $('#sign-title').textContent = activity.title;
-  $('#sign-code-field').style.display = otherId === 5 ? 'flex' : 'none';
+  const needsSignCode = [3, 5].includes(otherId);
+  $('#sign-code-field').style.display = needsSignCode ? 'flex' : 'none';
+  $('#sign-code-label').textContent = otherId === 3 ? '手势轨迹编码' : '签到码';
+  form.sign_code.placeholder = otherId === 3 ? '例如：12369（1→2→3→6→9）' : '请输入老师公布的签到码';
   $('#sign-enc-field').style.display = otherId === 2 ? 'flex' : 'none';
-  form.sign_code.required = otherId === 5;
+  form.sign_code.required = needsSignCode;
   form.enc.required = otherId === 2;
   $('#sign-location-toggle').style.display = [2, 3, 4, 5].includes(otherId) ? 'flex' : 'none';
   $('#sign-use-location').checked = otherId === 4 || Boolean(detail.requires_location);
@@ -241,7 +315,7 @@ function openSignModal(activity) {
   const help = {
     0: '普通签到：确认后直接提交。',
     2: detail.requires_location ? '二维码签到＋位置：请识别二维码，并确认位置坐标在老师设置的范围内。' : '二维码签到：请识别二维码或粘贴二维码链接；如果老师同时限制位置，请勾选“同时使用位置”。',
-    3: detail.requires_location ? '手势签到＋位置：系统自动获取平台手势令牌并校验，无需输入手势轨迹；确认后会连同下方位置一起提交。' : '手势签到：系统自动获取平台手势令牌并校验，无需输入手势轨迹；请确认后提交。',
+    3: detail.requires_location ? '手势签到＋位置：请输入九宫格手势轨迹编码，例如 12369；确认后会连同下方位置一起提交。' : '手势签到：请输入九宫格手势轨迹编码，例如 12369，然后确认提交。',
     4: '位置签到：将使用下方地址和坐标提交，请确认处于老师设置的范围内。',
     5: detail.requires_location ? '签到码＋位置：请输入老师公布的签到码，并确认位置坐标。' : '签到码签到：请输入老师公布的签到码；如果同时限制位置，请勾选“同时使用位置”。',
   };
@@ -337,13 +411,13 @@ $('#sign-form').addEventListener('submit', async (event) => {
 
 $('#sync-homework').addEventListener('click', async (event) => {
   const button = event.currentTarget; button.disabled = true; button.textContent = '正在扫描…';
-  try { await api('/scan', { method: 'POST' }); await refresh(); toast('作业清单已刷新'); }
+  try { await api('/scan', { method: 'POST' }); await refresh(false, true); toast('作业清单已刷新'); }
   catch (error) { toast(error.message, true); }
   finally { button.disabled = false; button.innerHTML = '↻ 刷新作业'; }
 });
 $('#sync-quizzes').addEventListener('click', async (event) => {
   const button = event.currentTarget; button.disabled = true; button.textContent = '正在扫描…';
-  try { await api('/scan', { method: 'POST' }); await refresh(); toast('课堂练习清单已刷新'); }
+  try { await api('/scan', { method: 'POST' }); await refresh(false, true); toast('课堂练习清单已刷新'); }
   catch (error) { toast(error.message, true); }
   finally { button.disabled = false; button.innerHTML = '↻ 刷新练习'; }
 });
@@ -355,10 +429,14 @@ $('#homework-list').addEventListener('click', async (event) => {
   $('#detail-title').textContent = work.title;
   $('#platform-link').href = work.url || 'https://mobile.chaoxing.com/';
   $('#detail-content').textContent = '正在读取题目…';
+  $('#question-answer-list').innerHTML = '';
+  $('#question-answer-list').style.display = 'none';
+  $('#legacy-answer-field').style.display = 'flex';
   $('#answer-editor').value = '';
   openModal('detail-modal'); button.disabled = true;
   try {
     const detail = await api(`/homework/${work.id}/detail`, { method: 'POST' });
+    renderQuestionAnswers(detail);
     $('#detail-content').textContent = detail.text || '未读取到题目文本，请打开学习通查看。';
     const history = await api(`/homework/${work.id}/answers`);
     if (history.length) { const payload = JSON.parse(history[0].payload); $('#answer-editor').value = Object.entries(payload).map(([key, value]) => `${key} = ${value}`).join('\n'); }
@@ -374,40 +452,71 @@ $('#quiz-list').addEventListener('click', async (event) => {
   $('#detail-title').textContent = quiz.title;
   $('#platform-link').href = quiz.url || 'https://mobile.chaoxing.com/';
   $('#detail-content').textContent = '正在读取题目…';
+  $('#question-answer-list').innerHTML = '';
+  $('#question-answer-list').style.display = 'none';
+  $('#legacy-answer-field').style.display = 'none';
   $('#answer-editor').value = '';
+  updateQuizSubmitButton();
   openModal('detail-modal'); button.disabled = true;
   try {
     const detail = await api(`/quizzes/${quiz.id}/detail`, { method: 'POST' });
-    $('#detail-content').textContent = detail.text || '未读取到题目文本，请打开学习通查看。';
+    if (detail.url) $('#platform-link').href = detail.url;
     const history = await api(`/quizzes/${quiz.id}/answers`);
-    if (history.length) { const payload = JSON.parse(history[0].payload); $('#answer-editor').value = Object.entries(payload).map(([key, value]) => `${key} = ${value}`).join('\n'); }
+    const payload = history.length ? JSON.parse(history[0].payload) : {};
+    renderQuestionAnswers(detail, payload);
+    $('#detail-content').textContent = detail.text || '未读取到题目文本，请打开学习通查看。';
+    updateQuizSubmitButton();
   } catch (error) { $('#detail-content').textContent = error.message; }
   finally { button.disabled = false; }
 });
 $('#generate-answers').addEventListener('click', async () => {
   const button = $('#generate-answers');
   const quizId = state.activeQuiz;
-  askConfirm('使用 AI 生成答案草稿', '题目内容将发送给 Claude API，并可能产生费用。生成的答案需要人工核对，不会自动提交。', async () => {
+  const provider = state.settings.ai_provider === 'anthropic' ? 'Anthropic' : '配置的 AI 接口';
+  askConfirm('使用 AI 生成答案草稿', `题目内容将发送给${provider}，可能产生费用。生成的答案需要人工核对，不会自动提交。`, async () => {
     button.disabled = true; button.textContent = '正在生成…';
     try {
       const path = quizId ? `/quizzes/${quizId}/generate` : `/homework/${state.activeHomework}/generate`;
       const result = await api(path, { method: 'POST' });
-      $('#answer-editor').value = result.draft;
+      if (quizId && result.answers) fillQuestionAnswers(result.answers);
+      else $('#answer-editor').value = result.draft;
       toast('AI 答案草稿已生成并保存，请核对');
     } catch (error) { toast(error.message, true); }
     finally { button.disabled = false; button.textContent = 'AI 生成草稿'; }
   });
 });
 $('#save-answers').addEventListener('click', async () => {
-  const answers = {};
-  for (const line of $('#answer-editor').value.split('\n')) {
+  const quizId = state.activeQuiz;
+  const answers = quizId ? collectQuestionAnswers() : {};
+  if (!quizId) for (const line of $('#answer-editor').value.split('\n')) {
     const match = line.match(/^\s*([^=]+?)\s*=\s*(.+)$/); if (match) answers[match[1].trim()] = match[2].trim();
   }
-  if (!Object.keys(answers).length) { toast('请按“题目编号 = 答案”的格式填写', true); return; }
-  const quizId = state.activeQuiz;
+  if (!Object.keys(answers).length) { toast('请至少填写一道题的答案', true); return; }
   const path = quizId ? `/quizzes/${quizId}/answers` : `/homework/${state.activeHomework}/answers`;
   try { await api(path, { method: 'POST', body: JSON.stringify({ answers }) }); toast('答案草稿已保存到本机'); closeModal('detail-modal'); }
   catch (error) { toast(error.message, true); }
+});
+
+$('#submit-quiz').addEventListener('click', () => {
+  const quizId = state.activeQuiz;
+  if (!quizId) return;
+  const detail = JSON.parse((state.quizzes.find((item) => item.id === quizId) || {}).detail || '{}');
+  const items = Array.isArray(detail.question_items) ? detail.question_items : $$('[data-question-answer]').map((input) => ({ number: input.dataset.questionAnswer }));
+  const answers = collectQuestionAnswers();
+  const missing = items.filter((item) => !String(answers[String(item.number)] || '').trim()).map((item) => item.number);
+  if (missing.length) { toast(`请先填写第 ${missing.join('、')} 题`, true); return; }
+  askConfirm('提交课堂小测', '答案将提交到学习通。提交后可能影响成绩，确定继续吗？', async () => {
+    const button = $('#submit-quiz');
+    button.disabled = true; button.textContent = '正在提交…';
+    try {
+      await api(`/quizzes/${quizId}/submit`, { method: 'POST', body: JSON.stringify({ answers }) });
+      toast('课堂小测已提交到学习通');
+      closeModal('detail-modal');
+      await loadQuizzes();
+      renderStatus();
+    } catch (error) { toast(error.message, true); }
+    finally { button.disabled = false; button.textContent = '提交到学习通'; }
+  });
 });
 
 $('#settings-form').addEventListener('submit', async (event) => {
@@ -432,6 +541,10 @@ $('#confirm-ok').addEventListener('click', async () => {
   const action = state.confirmAction; closeModal('confirm-modal');
   if (action) { $('#confirm-ok').disabled = true; try { await action(); } finally { $('#confirm-ok').disabled = false; } }
 });
+function closeNotifications() { state.notificationQueue = []; closeModal('notification-modal'); }
+$('#notification-close').addEventListener('click', closeNotifications);
+$('#notification-ok').addEventListener('click', closeNotifications);
+$('#notification-modal').addEventListener('close', () => { state.notificationQueue = []; });
 $$('[data-close]').forEach((button) => button.addEventListener('click', () => closeModal(button.dataset.close)));
 $$('dialog').forEach((dialog) => dialog.addEventListener('click', (event) => { if (event.target === dialog) { const rect = dialog.getBoundingClientRect(); if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) dialog.close(); } }));
 

@@ -2,8 +2,8 @@
 cd /d "%~dp0"
 if not exist ".venv\Scripts\python.exe" (
   echo Creating Python environment...
-  where py >nul 2>nul
-  if %errorlevel%==0 (
+  py -3 --version >nul 2>nul
+  if not errorlevel 1 (
     py -3 -m venv .venv
   ) else (
     python -m venv .venv
