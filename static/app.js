@@ -224,6 +224,29 @@ function fillSettings() {
   $('#save-state').textContent = '设置已加载';
 }
 
+const automationPresets = {
+  recommended: {
+    auto_sign: false, require_sign_approval: true, auto_homework: true, auto_quiz: true,
+    auto_answer: true, allow_quiz_submit: false, auto_quiz_submit: false,
+  },
+  'hands-off': {
+    auto_sign: true, require_sign_approval: false, auto_homework: true, auto_quiz: true,
+    auto_answer: true, allow_quiz_submit: true, auto_quiz_submit: true,
+  },
+};
+
+function applyAutomationPreset(name) {
+  const preset = automationPresets[name];
+  if (!preset) return;
+  const form = $('#settings-form');
+  for (const [key, value] of Object.entries(preset)) {
+    const input = form.elements.namedItem(key);
+    if (input) input.checked = value;
+  }
+  $('#save-state').textContent = '方案已填入，请保存';
+  toast(name === 'hands-off' ? '省心模式已填入，请确认后保存' : '推荐模式已填入，请确认后保存');
+}
+
 async function toggleMonitor() {
   try {
     if (!state.account.authenticated) { openModal('account-modal'); return; }
@@ -536,6 +559,7 @@ $('#settings-form').addEventListener('submit', async (event) => {
   catch (error) { toast(error.message, true); }
 });
 $('#settings-form').addEventListener('input', () => $('#save-state').textContent = '有未保存的修改');
+$$('[data-automation-preset]').forEach((button) => button.addEventListener('click', () => applyAutomationPreset(button.dataset.automationPreset)));
 $('#change-account').addEventListener('click', () => openModal('account-modal'));
 $('#remove-account').addEventListener('click', () => askConfirm('移除本机账号', '这会删除加密凭据、课程、签到、作业和练习记录，且无法撤销。确定继续吗？', async () => {
   try { await api('/account', { method: 'DELETE' }); toast('本机账号与记录已移除'); await refresh(); }

@@ -5,13 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="theme-color" content="#172b4d">
   <title>Auto Chaoxing · 学习自动化控制台</title>
-  <link rel="stylesheet" href="/static/styles.css?v=20261206-quiz-submit">
+  <link rel="icon" type="image/svg+xml" href="/static/auto-chaoxing-logo.svg">
+  <link rel="stylesheet" href="/static/styles.css?v=20261206-brand">
 </head>
 <body>
   <div class="shell">
     <aside class="sidebar" id="sidebar">
       <a class="brand" href="#overview" aria-label="Auto Chaoxing 首页">
-        <span class="brand-mark">a<span>c</span></span>
+        <img class="brand-mark" src="/static/auto-chaoxing-logo.svg" alt="Auto Chaoxing 图标">
         <span><strong>Auto Chaoxing</strong><small>学习自动化控制台</small></span>
       </a>
       <nav class="nav" aria-label="主导航">
@@ -119,7 +120,7 @@
             <label class="field">AI Base URL<input name="ai_base_url" placeholder="例如：http://127.0.0.1:8317/v1"><small>OpenAI 兼容接口填写到 /v1；程序会自动请求 /chat/completions。</small></label>
             <label class="field">AI API Key<input name="ai_api_key" type="password" autocomplete="off" placeholder="本地代理无 Key 时可留空"></label>
           </div>
-          <div class="panel settings-side"><h3>账号与安全</h3><p class="muted">账号密码使用本机密钥加密后保存。工具不会上传你的账号信息到第三方服务。</p><div class="account-detail" id="settings-account"></div><button type="button" class="btn btn-light full-width" id="change-account">更换账号</button><button type="button" class="btn btn-danger-ghost full-width" id="remove-account">移除本机账号</button><div class="security-note">🔒 请勿分享 data 目录，其中包含加密凭据和学习记录。</div></div>
+          <div class="panel settings-side"><h3>账号与安全</h3><p class="muted">账号密码使用本机密钥加密后保存。工具不会上传你的账号信息到第三方服务。</p><div class="account-detail" id="settings-account"></div><button type="button" class="btn btn-light full-width" id="change-account">更换账号</button><button type="button" class="btn btn-danger-ghost full-width" id="remove-account">移除本机账号</button><div class="security-note">🔒 请勿分享 data 目录，其中包含加密凭据和学习记录。</div><div class="automation-presets"><h3>自动化方案</h3><p class="muted">先套用方案，再按你的课程习惯微调。按钮只填充设置，不会立即提交。</p><div class="preset-grid"><button type="button" class="btn btn-light" data-automation-preset="recommended">推荐模式</button><button type="button" class="btn btn-accent" data-automation-preset="hands-off">省心模式</button></div></div></div>
           <div class="form-footer"><span id="save-state">设置未修改</span><button class="btn btn-primary" type="submit">保存设置</button></div>
         </form>
       </section>
