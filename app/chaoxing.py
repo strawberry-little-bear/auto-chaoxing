@@ -961,11 +961,19 @@ class ChaoxingClient:
 
             options = []
             for option_node in homework_form.select(".Answer.workTextWrap"):
-                letter_node = option_node.select_one(".centerSpan")
-                name = str(letter_node.get("id") or "").strip() if letter_node else ""
-                if not name and letter_node:
-                    name = letter_node.get_text(" ", strip=True)
-                option_content = option_text(option_node, (".centerSpan",))
+                # Chaoxing renders the choice label and its value in separate
+                # elements: span.choose.check contains A/B/C/D, while the
+                # following .centerSpan contains the visible value (which may
+                # itself contain text, an image, or a formula).
+                letter_node = option_node.select_one(".choose.check, .choose, .option-label, .option-letter")
+                name = letter_node.get_text(" ", strip=True) if letter_node else ""
+                if not name:
+                    value_node = option_node.select_one(".centerSpan")
+                    name = str(value_node.get("id") or "").strip() if value_node else ""
+                option_content = option_text(
+                    option_node,
+                    (".choose.check", ".choose", ".option-label", ".option-letter"),
+                )
                 options.append({"name": name, "content": option_content})
 
             type_node = homework_form.select_one('input[name^="type"]')
@@ -1149,7 +1157,7 @@ class ChaoxingClient:
             "question_count": question_count or len(question_items),
             "requires_temporary_save": False,
             "requires_full_load": question_count > len(question_items),
-            "pagination_version": 5 if load_all and question_count <= len(question_items) else 0,
+            "pagination_version": 6 if load_all and question_count <= len(question_items) else 0,
             "kind": "作业",
             "url": entry_url,
         }
