@@ -123,6 +123,24 @@ def text(response: httpx.Response) -> str:
     return response.text
 
 
+def _visible_rich_text(value: Any) -> str:
+    soup = BeautifulSoup(str(value or ""), "html.parser")
+    for image in soup.select("img"):
+        formula = ""
+        if "ans-formula-moudle" in image.get("class", []):
+            try:
+                formula_data = json.loads(str(image.get("data") or "{}"))
+            except (TypeError, ValueError, json.JSONDecodeError):
+                formula_data = {}
+            formula = str(formula_data.get("formula") or "").strip()
+        replacement = formula or str(image.get("alt") or image.get("title") or "").strip()
+        if replacement:
+            image.replace_with(replacement)
+        else:
+            image.decompose()
+    return soup.get_text(" ", strip=True)
+
+
 def as_json(response: httpx.Response) -> Any:
     try:
         return response.json()
@@ -731,7 +749,7 @@ class ChaoxingClient:
             raw_question_items = question_items
             question_items = []
             for index, item in enumerate(raw_question_items, 1):
-                content = BeautifulSoup(str(item.get("content") or ""), "html.parser").get_text(" ", strip=True)
+                content = _visible_rich_text(item.get("content"))
                 options = item.get("options") or item.get("answer") or []
                 if isinstance(options, str):
                     try:
@@ -743,7 +761,7 @@ class ChaoxingClient:
                 for option in options if isinstance(options, list) else []:
                     if isinstance(option, dict):
                         name = str(option.get("name") or "").strip()
-                        value = BeautifulSoup(str(option.get("content") or ""), "html.parser").get_text(" ", strip=True)
+                        value = _visible_rich_text(option.get("content"))
                         safe_options.append({"name": name, "content": value})
                         option_text.append(f"{name}. {value}" if name else value)
                 question_items.append({
