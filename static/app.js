@@ -578,6 +578,7 @@ $('#load-all-homework-questions').addEventListener('click', () => {
       $('#homework-load-all-note').textContent = `目前已读取 ${detail.question_items?.length || 0} / ${detail.question_count} 题。点击重试补齐后续题目。`;
       button.textContent = '重试读取剩余题目';
     } else {
+      button.textContent = '读取剩余题目';
       toast(`已读取全部 ${detail.question_items?.length || 0} 道题目`);
     }
   }).catch((error) => {
