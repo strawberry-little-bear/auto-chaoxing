@@ -1203,7 +1203,7 @@ class ChaoxingClient:
         }
 
     def submit_homework(self, work: dict, detail: dict, answers: dict[str, str]) -> dict:
-        """Submit a completed homework using Chaoxing's student-work endpoint."""
+        """Save each paged answer and finalize using the same flow as the homework page."""
         self.ensure_login()
         context = detail.get("submit_context") or {}
         items = detail.get("question_items") or []
@@ -1211,9 +1211,8 @@ class ChaoxingClient:
             raise ChaoxingError("作业题目尚未完整读取，暂不能提交")
         if not context.get("work_answer_id") or not context.get("work_id"):
             raise ChaoxingError("学习通未提供作业提交上下文，请重新读取作业后重试")
-
         question_ids = []
-        answer_fields = {}
+        prepared_answers = {}
         for item in items:
             number = str(item.get("number") or "")
             value = str(answers.get(number) or "").strip()
@@ -1229,80 +1228,153 @@ class ChaoxingClient:
                 selected = [part.strip() for part in re.split(r"[,，\s]+", value) if part.strip()]
                 if selected and option_names and all(part in option_names for part in selected):
                     value = "".join(selected)
-                answer_fields[f"answer{question_id}"] = value
             elif question_type in (3, 16):
                 if value in {"正确", "对", "是", "√", "true", "True"}:
                     value = "true"
                 elif value in {"错误", "错", "否", "×", "false", "False"}:
                     value = "false"
-                answer_fields[f"answer{question_id}"] = value
-            elif question_type in (2, 9, 10):
-                parts = [part.strip() for part in re.split(r"\s*\|\s*|\r?\n", value)]
-                blank_count = max(_as_int(item.get("blank_count")) or 0, len(parts), 1)
-                for blank_index in range(1, blank_count + 1):
-                    answer_fields[f"answer{question_id}{blank_index}"] = parts[blank_index - 1] if blank_index <= len(parts) else ""
-                answer_fields[f"tiankongsize{question_id}"] = str(blank_count)
-            else:
-                answer_fields[f"answer{question_id}"] = value
-            answer_fields[f"answertype{question_id}"] = str(question_type if question_type is not None else "")
+            prepared_answers[question_id] = {"value": value, "type": question_type, "item": item}
 
-        try:
-            total_score = sum(float(item.get("question_score") or 0) for item in items)
-        except (TypeError, ValueError):
-            total_score = 0
-        params = {
-            "pyFlag": "",
+        if len(set(question_ids)) != len(question_ids):
+            raise ChaoxingError("作业题目编号重复，已停止提交")
+
+        referer = str(context.get("referer") or "")
+        referer_parts = urlparse(referer)
+        if not referer_parts.scheme or not referer_parts.netloc or "/work/phone/" not in referer_parts.path:
+            raise ChaoxingError("学习通未提供有效的作业答题页面地址，请重新读取作业")
+        context_path = referer_parts.path.split("/work/phone/", 1)[0]
+        page_url = f"{referer_parts.scheme}://{referer_parts.netloc}{context_path}/work/phone/doHomeWork"
+        submit_url = f"{referer_parts.scheme}://{referer_parts.netloc}{context_path}/work/phone/doNormalHomeWorkSubmit"
+        page_params = {
             "courseId": context.get("course_id") or work.get("course_id") or "",
             "classId": context.get("class_id") or work.get("class_id") or "",
-            "api": context.get("api") or "1",
+            "workId": context.get("work_id"),
             "workAnswerId": context.get("work_answer_id"),
-            "answerId": context.get("answer_id") or "",
-            "totalQuestionNum": context.get("total_question_num") or str(len(items)),
-            "fullScore": context.get("full_score") or str(total_score),
             "knowledgeid": context.get("knowledge_id") or "0",
-            "oldSchoolId": context.get("old_school_id") or "",
-            "oldWorkId": context.get("old_work_id") or "",
-            "jobid": context.get("job_id") or work.get("work_id") or context.get("work_id") or "",
-            "workRelationId": context.get("work_id"),
-            "enc": "",
-            "enc_work": context.get("enc_work") or context.get("enc") or "",
-            "userId": context.get("user_id") or self.uid,
-            "cpi": work.get("cpi") or parse_qs(urlparse(str(work.get("url") or "")).query).get("cpi", [""])[0] or self.cpi,
-            "workTimesEnc": "",
-            "randomOptions": "false",
-            "isAccessibleCustomFid": "0",
-            "answerwqbid": ",".join(question_ids) + ",",
-            **answer_fields,
+            "enc": context.get("enc") or "",
+            "mooc": "1",
+            "source": "0",
+            "keyboardDisplayRequiresUserAction": "1",
         }
         if context.get("vx") == "1":
-            params["vx"] = "1"
-        submit_url = "https://mooc1.chaoxing.com/mooc-ans/work/addStudentWorkNew"
-        query = {
-            "_classId": params["classId"],
-            "courseid": params["courseId"],
-            "token": params["enc_work"],
-            "totalQuestionNum": params["totalQuestionNum"],
-            "ua": "pc",
-            "formType": "post",
-            "saveStatus": "1",
-            "version": "1",
-            "tempsave": "1",
-        }
-        response = self._request(
-            "POST",
-            submit_url,
-            params=query,
-            files={key: (None, str(value)) for key, value in params.items()},
-            headers={"Referer": str(context.get("referer") or work.get("url") or "https://mooc1.chaoxing.com/")},
+            page_params["vx"] = "1"
+
+        def get_page(index: int, answer_id: str) -> tuple[BeautifulSoup, str]:
+            query = {**page_params, "workAnswerId": answer_id, "index": str(index)}
+            page_response = self._request("GET", page_url, params=query)
+            page_soup = BeautifulSoup(text(page_response), "html.parser")
+            form = page_soup.select_one("form#submitTest, form.ans-cc-work")
+            question_node = form.select_one('input[name="questionId"]') if form else None
+            if not form or not question_node or not question_node.get("value"):
+                raise ChaoxingError(f"学习通未返回第 {index + 1} 题的提交表单")
+            return page_soup, str(question_node.get("value")).strip()
+
+        # Validate every page before writing any answer to the platform. Then
+        # follow the page's own save flow, carrying forward its returned answerId.
+        for index, expected_id in enumerate(question_ids):
+            _, live_id = get_page(index, str(context.get("work_answer_id")))
+            if live_id != expected_id:
+                raise ChaoxingError(f"学习通第 {index + 1} 页题目已变化，请重新读取后再提交")
+
+        def form_fields(form: Any, question_id: str, answer_id: str, temp_save: bool) -> list[tuple[str, str]]:
+            item_answer = prepared_answers[question_id]
+            value = item_answer["value"]
+            question_type = item_answer["type"]
+            if question_type in (2, 9, 10):
+                answer_parts = [part.strip() for part in re.split(r"\s*\|\s*|\r?\n", value)]
+            else:
+                answer_parts = [value]
+            controls = form.select("input[name], textarea[name], select[name]")
+            answer_control_names = {
+                str(control.get("name") or "") for control in controls
+                if str(control.get("name") or "").startswith(f"answer{question_id}")
+            }
+            if question_type not in (2, 9, 10) and not answer_control_names:
+                answer_control_names = {"answerEditor", "editorValue"} & {
+                    str(control.get("name") or "") for control in controls
+                }
+            if not answer_control_names:
+                raise ChaoxingError(f"学习通第 {item_answer['item'].get('number')} 题表单缺少答案字段")
+
+            pairs = []
+            blank_index = 0
+            for control in controls:
+                name = str(control.get("name") or "")
+                if not name or control.has_attr("disabled"):
+                    continue
+                if control.name == "input":
+                    input_type = str(control.get("type") or "text").lower()
+                    if input_type in {"button", "submit", "reset", "file", "image"}:
+                        continue
+                    if input_type in {"checkbox", "radio"} and not control.has_attr("checked"):
+                        continue
+                    value_from_form = str(control.get("value") or "")
+                elif control.name == "textarea":
+                    value_from_form = control.get_text()
+                else:
+                    selected_option = control.select_one("option[selected]") or control.select_one("option")
+                    value_from_form = str(selected_option.get("value") or "") if selected_option else ""
+
+                if name == "workRelationAnswerId":
+                    value_from_form = answer_id
+                elif name == "questionId":
+                    value_from_form = question_id
+                elif name == "tempSave":
+                    value_from_form = "true" if temp_save else "false"
+                elif name in answer_control_names:
+                    if question_type in (2, 9, 10):
+                        suffix = name.removeprefix(f"answer{question_id}")
+                        if suffix.isdigit():
+                            blank_index = int(suffix)
+                            value_from_form = answer_parts[blank_index - 1] if blank_index <= len(answer_parts) else ""
+                        elif suffix == "":
+                            value_from_form = answer_parts[0] if answer_parts else ""
+                    else:
+                        value_from_form = value
+                pairs.append((name, value_from_form))
+            return pairs
+
+        def decode_result(response: httpx.Response, submitting: bool) -> dict:
+            payload = as_json(response)
+            if isinstance(payload, dict):
+                status = str(payload.get("status", payload.get("result", ""))).strip().lower()
+                if status in {"1", "true", "success", "ok"}:
+                    return payload
+                message = str(payload.get("msg") or payload.get("message") or payload.get("errorMsg") or "学习通未确认作业提交")
+                raise ChaoxingError(message)
+            body = text(response).strip()
+            if body.lower() in {"1", "true", "success", "ok"}:
+                return {"status": 1, "message": "作业已提交" if submitting else "答案已暂存"}
+            raise ChaoxingError("学习通未确认作业提交，请打开平台核对提交状态")
+
+        current_answer_id = str(context.get("work_answer_id"))
+        last_form = None
+        last_referer = referer
+        for index, question_id in enumerate(question_ids):
+            page_soup, live_id = get_page(index, current_answer_id)
+            if live_id != question_id:
+                raise ChaoxingError(f"学习通第 {index + 1} 页题目已变化，已停止提交")
+            form = page_soup.select_one("form#submitTest, form.ans-cc-work")
+            post_data = form_fields(form, question_id, current_answer_id, temp_save=True)
+            page_referer = f"{page_url}?" + urlencode({**page_params, "workAnswerId": current_answer_id, "index": str(index)})
+            response = self._request(
+                "POST", submit_url, params={"tempSave": "true"}, data=post_data,
+                headers={"Referer": page_referer, "X-Requested-With": "XMLHttpRequest"},
+            )
+            result = decode_result(response, submitting=False)
+            next_answer_id = str(result.get("answerId") or result.get("answerid") or "").strip()
+            if not next_answer_id:
+                raise ChaoxingError(f"学习通已保存第 {index + 1} 题，但没有返回下一页作答编号")
+            current_answer_id = next_answer_id
+            last_form = form
+            last_referer = page_referer
+
+        if last_form is None:
+            raise ChaoxingError("没有可提交的作业题目")
+        final_question_id = question_ids[-1]
+        final_data = form_fields(last_form, final_question_id, current_answer_id, temp_save=False)
+        final_response = self._request(
+            "POST", submit_url, params={"tempSave": "false"}, data=final_data,
+            headers={"Referer": last_referer, "X-Requested-With": "XMLHttpRequest"},
         )
-        result = as_json(response)
-        if isinstance(result, dict):
-            status = str(result.get("status", result.get("result", result.get("code", "")))).strip().lower()
-            if status in {"1", "true", "success", "ok"}:
-                return result
-            message = str(result.get("msg") or result.get("message") or result.get("errorMsg") or "学习通未确认作业提交")
-            raise ChaoxingError(message)
-        body = text(response).strip()
-        if body.lower() in {"1", "true", "success", "ok"}:
-            return {"status": 1, "message": "作业已提交"}
-        raise ChaoxingError("学习通未确认作业提交，请打开平台核对提交状态")
+        return decode_result(final_response, submitting=True)
