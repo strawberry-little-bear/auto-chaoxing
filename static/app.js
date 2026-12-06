@@ -127,12 +127,12 @@ function renderQuestionAnswers(detail, answers = {}) {
   list.style.display = 'grid';
   list.innerHTML = items.map((item) => {
     const type = Number(item.type);
-    const subjective = [4, 5, 6, 7, 9, 10, 18].includes(type);
+    const objective = [0, 1, 2, 3, 16].includes(type);
     const options = (item.options || []).map((option) => `<li><strong>${escapeHtml(option.name || '')}</strong>${escapeHtml(option.content || '')}</li>`).join('');
     const value = answers[String(item.number)] || '';
-    const control = subjective
-      ? `<textarea data-question-answer="${item.number}" rows="4" placeholder="请输入这道题的完整答案">${escapeHtml(value)}</textarea>`
-      : `<input data-question-answer="${item.number}" value="${escapeHtml(value)}" placeholder="${type === 1 ? '例如：ABC' : type === 3 || type === 16 ? '请输入：正确 或 错误' : type === 2 ? '请输入填空答案' : '请输入选项字母'}">`;
+    const control = objective
+      ? `<input data-question-answer="${item.number}" value="${escapeHtml(value)}" placeholder="${type === 1 ? '例如：ABC' : type === 3 || type === 16 ? '请输入：正确 或 错误' : type === 2 ? '请输入填空答案' : '请输入选项字母'}">`
+      : `<textarea data-question-answer="${item.number}" rows="4" placeholder="请输入这道题的完整答案">${escapeHtml(value)}</textarea>`;
     return `<article class="question-answer-card"><div class="question-meta"><span>第 ${item.number} 题</span><strong>${escapeHtml(item.type_label || '其他题型')}</strong></div><div class="question-prompt">${escapeHtml(item.content || '未读取到题干')}</div>${options ? `<ul class="question-options">${options}</ul>` : ''}<label class="question-answer-field">答案${control}</label></article>`;
   }).join('');
 }

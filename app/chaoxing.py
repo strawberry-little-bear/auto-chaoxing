@@ -910,8 +910,54 @@ class ChaoxingClient:
 
     @staticmethod
     def _homework_question_items(soup: BeautifulSoup) -> list[dict]:
+        homework_form = soup.select_one("form.ans-cc-work, form#submitTest")
+        if homework_form:
+            question_node = homework_form.select_one(".ans-cc.timuStyle.fontLabel.workWrap")
+            if question_node is None:
+                question_node = homework_form
+
+            prompt_soup = BeautifulSoup(str(question_node), "html.parser")
+            for option_node in prompt_soup.select(".Answer.workTextWrap, .AnswerCard"):
+                option_node.decompose()
+            content = prompt_soup.get_text(" ", strip=True)
+            content = re.sub(r"^\s*\d+\s*[.、:)）-]\s*", "", content).strip()
+
+            options = []
+            for option_node in homework_form.select(".Answer.workTextWrap"):
+                letter_node = option_node.select_one(".centerSpan")
+                name = str(letter_node.get("id") or "").strip() if letter_node else ""
+                if not name and letter_node:
+                    name = letter_node.get_text(" ", strip=True)
+                option_soup = BeautifulSoup(str(option_node), "html.parser")
+                for label_node in option_soup.select(".centerSpan"):
+                    label_node.decompose()
+                option_content = option_soup.get_text(" ", strip=True)
+                if not option_content and letter_node:
+                    option_content = option_node.get_text(" ", strip=True)
+                    if name and option_content.startswith(name):
+                        option_content = option_content[len(name):].strip()
+                options.append({"name": name, "content": option_content})
+
+            type_node = homework_form.select_one('input[name^="type"]')
+            question_type = _as_int(type_node.get("value")) if type_node else None
+            if question_type is None:
+                question_type, type_label = ChaoxingClient._homework_type(
+                    content, " ".join(question_node.get("class", [])), options
+                )
+            else:
+                type_label = HOMEWORK_TYPE_LABELS.get(question_type, "其他题型")
+            if content:
+                return [{
+                    "number": 1,
+                    "type": question_type,
+                    "type_label": type_label,
+                    "content": content,
+                    "options": options,
+                }]
+
         candidates = soup.select(
-            ".questionLi, .question-item, .question-box, .TiMu, .qt, .exam-question, .question"
+            ".questionLi, .question-item, .question-box, .TiMu, .qt, .exam-question, .question, "
+            ".ans-cc.timuStyle.fontLabel.workWrap"
         )
         items: list[dict] = []
         seen: set[str] = set()
@@ -971,10 +1017,51 @@ class ChaoxingClient:
             raise ChaoxingError("作业详情链接缺失")
         response = self._request("GET", url)
         soup = BeautifulSoup(text(response), "html.parser")
+        landing_text = soup.get_text(" ", strip=True)
+        landing_scripts = "\n".join(
+            script.string or script.get_text() for script in soup.select("script:not([src])")
+        )
+        jump_match = re.search(
+            r"function\s+jump\s*\(\s*\)\s*\{[\s\S]*?location\.origin\s*\+\s*_CP_\s*\+\s*['\"]([^'\"]*doHomeWork[^'\"]*)['\"]",
+            landing_scripts,
+        )
+        if jump_match:
+            prefix = urlparse(str(response.url)).path.strip("/").split("/", 1)[0]
+            origin = f"{urlparse(str(response.url)).scheme}://{urlparse(str(response.url)).netloc}/"
+            target_url = urljoin(origin, f"{prefix}{jump_match.group(1)}")
+            response = self._request("GET", target_url)
+            soup = BeautifulSoup(text(response), "html.parser")
+
         question_items = self._homework_question_items(soup)
+        page_text = soup.get_text("\n", strip=True)
+        question_count_match = re.search(r"共包含\s*(\d+)\s*道题目", landing_text)
+        if not question_count_match:
+            answer_card = soup.select_one(".AnswerCard")
+            card_text = answer_card.get_text(" ", strip=True) if answer_card else ""
+            question_count_match = re.search(r"\d+\s*/\s*(\d+)", card_text)
+        question_count = min(_as_int(question_count_match.group(1)) or 0, 100) if question_count_match else 0
+
+        if question_items and question_count > len(question_items):
+            answer_id_node = soup.select_one("#workRelationAnswerId, #answerId")
+            answer_id = str(answer_id_node.get("value") or "").strip() if answer_id_node else ""
+            if answer_id:
+                pages = [question_items[0]]
+                for page_index in range(1, question_count):
+                    page_url = response.url.copy_merge_params({
+                        "workAnswerId": answer_id,
+                        "index": str(page_index),
+                    })
+                    page_response = self._request("GET", str(page_url))
+                    page_soup = BeautifulSoup(text(page_response), "html.parser")
+                    page_items = self._homework_question_items(page_soup)
+                    if not page_items:
+                        continue
+                    page_items[0]["number"] = page_index + 1
+                    pages.extend(page_items[:1])
+                question_items = pages
+
         for tag in soup(["script", "style"]):
             tag.decompose()
-        page_text = soup.get_text("\n", strip=True)
         questions = []
         for node in soup.select(".question, .questionLi, .qt, .question-item, .question-list, [class*='question']"):
             question_text = node.get_text(" ", strip=True)
