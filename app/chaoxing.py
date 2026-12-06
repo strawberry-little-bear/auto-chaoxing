@@ -33,6 +33,10 @@ QUIZ_TYPE_LABELS = {
     0: "单选题", 1: "多选题", 2: "填空题", 3: "判断题", 4: "简答题", 5: "名词解释题",
     6: "论述题", 7: "计算题", 9: "录音题", 10: "信息题", 16: "判断题", 18: "口语题",
 }
+HOMEWORK_TYPE_LABELS = {
+    0: "单选题", 1: "多选题", 2: "填空题", 3: "判断题", 4: "简答题", 5: "名词解释题",
+    6: "论述题", 7: "计算题", 9: "录音题", 10: "信息题", 16: "判断题", 18: "口语题",
+}
 
 
 def _as_int(value: Any) -> int | None:
@@ -605,12 +609,17 @@ class ChaoxingClient:
         seen = set()
         for item in soup.select("li"):
             anchor = item.select_one("a[href*='workId'], a[href*='selectWorkQuestion'], div.tit a")
-            raw_url = str(anchor.get("href") if anchor else item.get("data") or "").strip()
-            if not raw_url:
-                continue
-            href = urljoin("https://mooc1.chaoxing.com/", raw_url)
-            query = parse_qs(urlparse(href).query)
+            raw_url = str(anchor.get("href") if anchor else item.get("data") or item.get("data-url") or "").strip()
+            href = urljoin("https://mooc1.chaoxing.com/", raw_url) if raw_url else ""
+            query = parse_qs(urlparse(href).query) if href else {}
             work_id = (query.get("workId") or query.get("id") or [""])[0]
+            work_id = str(work_id or item.get("data-work-id") or item.get("data-workid") or item.get("data-id") or "").strip()
+            if not href and work_id:
+                href = (
+                    "https://mooc1.chaoxing.com/work/selectWorkQuestion"
+                    f"?workId={quote(work_id)}&courseId={quote(str(course['course_id']))}"
+                    f"&classId={quote(str(course['class_id']))}"
+                )
             if not work_id or work_id in seen:
                 continue
             seen.add(work_id)
@@ -861,6 +870,83 @@ class ChaoxingClient:
             raise ChaoxingError(str((result or {}).get("errorMsg") or "学习通拒绝了课堂小测提交"))
         return result
 
+    @staticmethod
+    def _homework_type(content: str, class_text: str, options: list[dict]) -> tuple[int, str]:
+        searchable = f"{class_text} {content}".lower()
+        markers = (
+            (("多选", "multiple", "multi-choice"), 1), (("单选", "single", "single-choice"), 0),
+            (("判断", "true-false", "judge"), 3), (("填空", "blank", "fill"), 2),
+            (("名词解释", "noun"), 5), (("论述", "argumentative", "essay"), 6),
+            (("计算", "calculate", "calculation"), 7), (("口语", "oral", "speaking"), 18),
+            (("录音", "audio", "record"), 9), (("信息题", "information"), 10),
+            (("简答", "short-answer", "shortanswer"), 4),
+        )
+        for keywords, question_type in markers:
+            if any(keyword in searchable for keyword in keywords):
+                return question_type, HOMEWORK_TYPE_LABELS[question_type]
+        option_contents = {str(option.get("content") or "").strip() for option in options}
+        if option_contents and option_contents <= {"正确", "错误", "对", "错", "√", "×", "是", "否"}:
+            return 3, HOMEWORK_TYPE_LABELS[3]
+        if options:
+            return 0, HOMEWORK_TYPE_LABELS[0]
+        return 4, HOMEWORK_TYPE_LABELS[4]
+
+    @staticmethod
+    def _homework_question_items(soup: BeautifulSoup) -> list[dict]:
+        candidates = soup.select(
+            ".questionLi, .question-item, .question-box, .TiMu, .qt, .exam-question, .question"
+        )
+        items: list[dict] = []
+        seen: set[str] = set()
+        for node in candidates:
+            classes = {str(value).lower() for value in node.get("class", [])}
+            if any("list" in value or "container" in value for value in classes):
+                continue
+            raw_text = node.get_text(" ", strip=True)
+            if len(raw_text) < 3 or len(raw_text) > 12000:
+                continue
+            title_node = node.select_one(
+                ".topic-title, .topic-title-con, .topic-txt, .question-title, .question-name, .title, .tit, .TiMu"
+            )
+            content = title_node.get_text(" ", strip=True) if title_node else raw_text
+            content = re.sub(r"^\s*\d+\s*[.、:)）-]\s*", "", content).strip()
+            if not content:
+                continue
+            options: list[dict] = []
+            option_seen: set[tuple[str, str]] = set()
+            option_nodes = node.select(
+                ".option-list li, .option-list .option, .topic-option-list li, "
+                ".topic-option-list .option, .options li, .options .option, .answer-option, .option"
+            )
+            for option in option_nodes:
+                option_text = option.get_text(" ", strip=True)
+                if not option_text:
+                    continue
+                name_node = option.select_one(".option-letter, .option-name, .letter, .option-label")
+                name = name_node.get_text(" ", strip=True) if name_node else ""
+                if not name:
+                    match = re.match(r"^([A-Za-zＡ-Ｚａ-ｚ]|[一二三四五六七八九十])\s*[.、:：)）]", option_text)
+                    name = match.group(1) if match else ""
+                option_content = option_text[len(name):].lstrip(" .、:：)）") if name and option_text.startswith(name) else option_text
+                option_key = (name, option_content)
+                if option_key in option_seen:
+                    continue
+                option_seen.add(option_key)
+                options.append({"name": name, "content": option_content})
+            dedup_key = f"{content}|{'|'.join(item['name'] + item['content'] for item in options)}"
+            if dedup_key in seen:
+                continue
+            seen.add(dedup_key)
+            question_type, type_label = ChaoxingClient._homework_type(raw_text, " ".join(node.get("class", [])), options)
+            items.append({
+                "number": len(items) + 1,
+                "type": question_type,
+                "type_label": type_label,
+                "content": content,
+                "options": options,
+            })
+        return items[:100]
+
     def homework_detail(self, work: dict) -> dict:
         self.ensure_login()
         url = work.get("url")
@@ -868,15 +954,27 @@ class ChaoxingClient:
             raise ChaoxingError("作业详情链接缺失")
         response = self._request("GET", url)
         soup = BeautifulSoup(text(response), "html.parser")
+        question_items = self._homework_question_items(soup)
         for tag in soup(["script", "style"]):
             tag.decompose()
         page_text = soup.get_text("\n", strip=True)
         questions = []
-        for node in soup.select(".question, .questionLi, .qt, [class*='question']"):
+        for node in soup.select(".question, .questionLi, .qt, .question-item, .question-list, [class*='question']"):
             question_text = node.get_text(" ", strip=True)
             if 3 < len(question_text) < 5000 and question_text not in questions:
                 questions.append(question_text)
         if not questions:
             lines = [line.strip() for line in page_text.splitlines() if line.strip()]
             questions = lines[:100]
-        return {"text": page_text[:20000], "questions": questions[:100]}
+        if question_items and not questions:
+            questions = [
+                f"{item['number']}. {item['content']}" + ("\n" + "\n".join(f"{opt['name']}. {opt['content']}" for opt in item["options"]) if item["options"] else "")
+                for item in question_items
+            ]
+        return {
+            "text": page_text[:20000],
+            "questions": questions[:100],
+            "question_items": question_items,
+            "kind": "作业",
+            "url": str(response.url),
+        }

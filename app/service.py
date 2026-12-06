@@ -340,7 +340,10 @@ class AutomationService:
         with db() as conn:
             old = json.loads(row["detail"])
             old.update(detail)
-            conn.execute("UPDATE homework SET detail=? WHERE id=?", (json.dumps(old, ensure_ascii=False), homework_id))
+            conn.execute(
+                "UPDATE homework SET detail=?, url=COALESCE(NULLIF(?, ''), url) WHERE id=?",
+                (json.dumps(old, ensure_ascii=False), detail.get("url", ""), homework_id),
+            )
         return detail
 
     def save_answers(self, homework_id: int, answers: dict[str, str]) -> dict:
@@ -434,10 +437,9 @@ class AutomationService:
             raise HTTPException(404, "作业不存在")
         work = dict(row)
         detail = json.loads(work["detail"])
-        content = detail.get("text", "")
-        if not content:
+        if not detail.get("question_items"):
             detail = self.sync_homework_detail(homework_id)
-            content = detail.get("text", "")
+        content = json.dumps(detail.get("question_items"), ensure_ascii=False, indent=2) if detail.get("question_items") else detail.get("text", "")
         try:
             draft = generate_answer_draft(content[:18000], work["title"])
             answers = parse_answer_lines(draft)

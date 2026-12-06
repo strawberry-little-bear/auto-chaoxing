@@ -127,7 +127,7 @@ function renderQuestionAnswers(detail, answers = {}) {
   list.style.display = 'grid';
   list.innerHTML = items.map((item) => {
     const type = Number(item.type);
-    const subjective = [4, 5, 6, 7, 18].includes(type);
+    const subjective = [4, 5, 6, 7, 9, 10, 18].includes(type);
     const options = (item.options || []).map((option) => `<li><strong>${escapeHtml(option.name || '')}</strong>${escapeHtml(option.content || '')}</li>`).join('');
     const value = answers[String(item.number)] || '';
     const control = subjective
@@ -433,13 +433,17 @@ $('#homework-list').addEventListener('click', async (event) => {
   $('#question-answer-list').style.display = 'none';
   $('#legacy-answer-field').style.display = 'flex';
   $('#answer-editor').value = '';
+  $('#submit-quiz').hidden = true;
   openModal('detail-modal'); button.disabled = true;
   try {
     const detail = await api(`/homework/${work.id}/detail`, { method: 'POST' });
-    renderQuestionAnswers(detail);
     $('#detail-content').textContent = detail.text || '未读取到题目文本，请打开学习通查看。';
     const history = await api(`/homework/${work.id}/answers`);
-    if (history.length) { const payload = JSON.parse(history[0].payload); $('#answer-editor').value = Object.entries(payload).map(([key, value]) => `${key} = ${value}`).join('\n'); }
+    const payload = history.length ? JSON.parse(history[0].payload) : {};
+    renderQuestionAnswers(detail, payload);
+    if (!Array.isArray(detail.question_items) || !detail.question_items.length) {
+      $('#answer-editor').value = Object.entries(payload).map(([key, value]) => `${key} = ${value}`).join('\n');
+    }
   } catch (error) { $('#detail-content').textContent = error.message; }
   finally { button.disabled = false; }
 });
@@ -479,6 +483,7 @@ $('#generate-answers').addEventListener('click', async () => {
       const path = quizId ? `/quizzes/${quizId}/generate` : `/homework/${state.activeHomework}/generate`;
       const result = await api(path, { method: 'POST' });
       if (quizId && result.answers) fillQuestionAnswers(result.answers);
+      else if (result.answers && Object.keys(result.answers).length) fillQuestionAnswers(result.answers);
       else $('#answer-editor').value = result.draft;
       toast('AI 答案草稿已生成并保存，请核对');
     } catch (error) { toast(error.message, true); }
@@ -487,8 +492,9 @@ $('#generate-answers').addEventListener('click', async () => {
 });
 $('#save-answers').addEventListener('click', async () => {
   const quizId = state.activeQuiz;
-  const answers = quizId ? collectQuestionAnswers() : {};
-  if (!quizId) for (const line of $('#answer-editor').value.split('\n')) {
+  const structured = $$('[data-question-answer]').length > 0;
+  const answers = structured ? collectQuestionAnswers() : {};
+  if (!structured) for (const line of $('#answer-editor').value.split('\n')) {
     const match = line.match(/^\s*([^=]+?)\s*=\s*(.+)$/); if (match) answers[match[1].trim()] = match[2].trim();
   }
   if (!Object.keys(answers).length) { toast('请至少填写一道题的答案', true); return; }
