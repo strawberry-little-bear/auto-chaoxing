@@ -160,8 +160,9 @@
         <div class="field" id="sign-enc-field">
           <label for="sign-enc">二维码链接或 enc 参数</label>
           <textarea id="sign-enc" name="enc" rows="3" maxlength="4096" placeholder="粘贴二维码链接，或直接粘贴 enc 值"></textarea>
-          <div class="qr-actions"><label class="btn btn-light qr-file">选择二维码图片<input type="file" id="sign-qr-file" accept="image/*"></label><button type="button" class="btn btn-light" id="sign-qr-decode">识别二维码</button></div>
-          <small class="field-hint" id="sign-qr-status">识别结果只在本机处理，不会保存图片。</small>
+          <div class="qr-actions"><button type="button" class="btn btn-primary" id="sign-camera-start">▣ 开启摄像头扫码</button><button type="button" class="btn btn-light" id="sign-camera-stop" hidden>关闭摄像头</button><label class="btn btn-light qr-file">选择图片备用<input type="file" id="sign-qr-file" accept="image/*"></label><button type="button" class="btn btn-light" id="sign-qr-decode">识别图片</button></div>
+          <div class="qr-camera" id="sign-camera-panel" hidden><video id="sign-camera-video" autoplay muted playsinline></video><span class="qr-camera-frame" aria-hidden="true"></span></div>
+          <small class="field-hint" id="sign-qr-status">优先使用摄像头直接扫码；视频只在本机处理，不会上传或保存。</small>
         </div>
         <label class="check-row" id="sign-location-toggle"><input type="checkbox" id="sign-use-location"><span><strong>同时使用位置</strong><small>用于“二维码＋位置”“手势＋位置”或“签到码＋位置”签到</small></span></label>
         <div class="form-row" id="sign-location-fields">
@@ -178,6 +179,6 @@
   <dialog id="notification-modal" class="modal modal-small" aria-labelledby="notification-title"><div class="modal-head"><div><p class="date-line">新内容提醒</p><h2 id="notification-title">有新的学习事项</h2></div><button type="button" class="close-btn" id="notification-close" aria-label="关闭">×</button></div><p class="modal-copy" id="notification-count"></p><ul class="notification-list" id="notification-list" aria-live="polite"></ul><div class="modal-actions"><button type="button" class="btn btn-primary" id="notification-ok">知道了</button></div></dialog>
   <div id="toast" class="toast" role="status"></div>
   <script src="/static/vendor/jsQR.js"></script>
-  <script src="/static/app.js?v=20261206-quiz-submit"></script>
+  <script src="/static/app.js?v=20261206-camera-qr"></script>
 </body>
 </html>

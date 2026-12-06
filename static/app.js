@@ -3,7 +3,7 @@ const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 const notificationStorageKey = 'auto-chaoxing-seen-items';
 let savedNotificationIds = {};
 try { savedNotificationIds = JSON.parse(localStorage.getItem(notificationStorageKey) || '{}') || {}; } catch { savedNotificationIds = {}; }
-const state = { status: {}, account: {}, settings: {}, courses: [], activities: [], homework: [], quizzes: [], logs: [], currentView: 'overview', signFilter: 'all', activeHomework: null, activeQuiz: null, activeSign: null, confirmAction: null, seenItems: { activities: Array.isArray(savedNotificationIds.activities) ? savedNotificationIds.activities : null, homework: Array.isArray(savedNotificationIds.homework) ? savedNotificationIds.homework : null, quizzes: Array.isArray(savedNotificationIds.quizzes) ? savedNotificationIds.quizzes : null }, notificationQueue: [] };
+const state = { status: {}, account: {}, settings: {}, courses: [], activities: [], homework: [], quizzes: [], logs: [], currentView: 'overview', signFilter: 'all', activeHomework: null, activeQuiz: null, activeSign: null, qrStream: null, qrScanTimer: null, confirmAction: null, seenItems: { activities: Array.isArray(savedNotificationIds.activities) ? savedNotificationIds.activities : null, homework: Array.isArray(savedNotificationIds.homework) ? savedNotificationIds.homework : null, quizzes: Array.isArray(savedNotificationIds.quizzes) ? savedNotificationIds.quizzes : null }, notificationQueue: [] };
 const titles = { overview: '学习总览', courses: '我的课程', signs: '签到记录', homework: '作业管理', quizzes: '课堂练习', settings: '偏好设置', logs: '运行日志' };
 const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -332,7 +332,8 @@ function openSignModal(activity) {
   form.latitude.value = savedLat >= 0 ? state.settings.latitude : (detected.latitude ?? detected.lat ?? '');
   form.longitude.value = savedLon >= 0 ? state.settings.longitude : (detected.longitude ?? detected.lng ?? detected.lon ?? '');
   form.address.value = state.settings.address || detected.address || detected.location || detected.locationName || '';
-  $('#sign-qr-status').textContent = '识别结果只在本机处理，不会保存图片。';
+  stopQrCamera();
+  $('#sign-qr-status').textContent = '优先使用摄像头直接扫码；视频只在本机处理，不会上传或保存。';
   $('#sign-qr-status').classList.remove('warning');
   updateSignLocationState();
   const help = {
@@ -384,10 +385,104 @@ async function decodeQrImage(file) {
   return parseQrText(result.data);
 }
 
+function stopQrCamera() {
+  if (state.qrScanTimer) clearTimeout(state.qrScanTimer);
+  state.qrScanTimer = null;
+  if (state.qrStream) state.qrStream.getTracks().forEach((track) => track.stop());
+  state.qrStream = null;
+  const video = $('#sign-camera-video');
+  if (video) video.srcObject = null;
+  const panel = $('#sign-camera-panel');
+  if (panel) panel.hidden = true;
+  const start = $('#sign-camera-start');
+  const stop = $('#sign-camera-stop');
+  if (start) start.hidden = false;
+  if (stop) stop.hidden = true;
+}
+
+function useQrResult(data) {
+  if (!data.enc) throw new Error('二维码中缺少 enc 参数');
+  $('#sign-enc').value = data.enc;
+  state.qrActiveId = data.active_id;
+  const mismatch = data.active_id && String(data.active_id) !== String(state.activeSign.active_id);
+  $('#sign-qr-status').textContent = mismatch
+    ? `识别到的活动 ${data.active_id} 与当前活动不一致，请重新扫描。`
+    : '二维码识别成功，已填入 enc 参数。';
+  $('#sign-qr-status').classList.toggle('warning', Boolean(mismatch));
+  stopQrCamera();
+}
+
+async function scanCameraFrame() {
+  const video = $('#sign-camera-video');
+  if (!state.qrStream || !video || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) {
+    state.qrScanTimer = setTimeout(scanCameraFrame, 180);
+    return;
+  }
+  try {
+    let raw = '';
+    if ('BarcodeDetector' in window) {
+      try {
+        state.qrDetector ||= new window.BarcodeDetector({ formats: ['qr_code'] });
+        const codes = await state.qrDetector.detect(video);
+        raw = codes[0]?.rawValue || '';
+      } catch { /* Fall back to the bundled local decoder when native QR detection is unavailable. */ }
+    }
+    if (!raw) {
+      const canvas = scanCameraFrame.canvas ||= document.createElement('canvas');
+      const scale = Math.min(1, 1280 / Math.max(video.videoWidth, video.videoHeight));
+      canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
+      canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
+      const context = canvas.getContext('2d', { willReadFrequently: true });
+      context.drawImage(video, 0, 0, canvas.width, canvas.height);
+      const frame = context.getImageData(0, 0, canvas.width, canvas.height);
+      raw = window.jsQR(frame.data, frame.width, frame.height, { inversionAttempts: 'attemptBoth' })?.data || '';
+    }
+    if (raw) {
+      try { useQrResult(parseQrText(raw)); }
+      catch (error) { $('#sign-qr-status').textContent = error.message; $('#sign-qr-status').classList.add('warning'); }
+      return;
+    }
+  } catch (error) {
+    $('#sign-qr-status').textContent = `摄像头扫码失败：${error.message || '请检查摄像头权限'}`;
+    $('#sign-qr-status').classList.add('warning');
+    stopQrCamera();
+    return;
+  }
+  state.qrScanTimer = setTimeout(scanCameraFrame, 180);
+}
+
+$('#sign-camera-start').addEventListener('click', async () => {
+  const button = $('#sign-camera-start');
+  button.disabled = true;
+  $('#sign-qr-status').textContent = '正在请求摄像头权限…';
+  try {
+    if (!navigator.mediaDevices?.getUserMedia) throw new Error('当前浏览器或页面不支持摄像头，请使用 localhost / HTTPS 的现代浏览器。');
+    state.qrStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
+    const video = $('#sign-camera-video');
+    video.srcObject = state.qrStream;
+    $('#sign-camera-panel').hidden = false;
+    button.hidden = true;
+    $('#sign-camera-stop').hidden = false;
+    $('#sign-qr-status').textContent = '摄像头已开启，请将学习通二维码对准取景框。视频只在本机处理。';
+    scanCameraFrame();
+  } catch (error) {
+    stopQrCamera();
+    $('#sign-qr-status').textContent = error.name === 'NotAllowedError'
+      ? '摄像头权限未开启，请在浏览器地址栏允许摄像头后重试。'
+      : `无法开启摄像头：${error.message || '请检查摄像头是否可用'}`;
+    $('#sign-qr-status').classList.add('warning');
+  } finally { button.disabled = false; }
+});
+$('#sign-camera-stop').addEventListener('click', () => {
+  stopQrCamera();
+  $('#sign-qr-status').textContent = '摄像头已关闭。视频只在本机处理，不会上传或保存。';
+});
+$('#sign-modal').addEventListener('close', stopQrCamera);
+
 $('#sign-use-location').addEventListener('change', updateSignLocationState);
 $('#sign-enc').addEventListener('input', () => {
   state.qrActiveId = '';
-  $('#sign-qr-status').textContent = '识别结果只在本机处理，不会保存图片。';
+  $('#sign-qr-status').textContent = '优先使用摄像头直接扫码；视频只在本机处理，不会上传或保存。';
   $('#sign-qr-status').classList.remove('warning');
 });
 $('#sign-qr-decode').addEventListener('click', async () => {
@@ -395,13 +490,7 @@ $('#sign-qr-decode').addEventListener('click', async () => {
   const button = $('#sign-qr-decode');
   button.disabled = true; button.textContent = '正在识别…';
   try {
-    const data = await decodeQrImage(file);
-    if (!data.enc) throw new Error('二维码中缺少 enc 参数');
-    $('#sign-enc').value = data.enc;
-    state.qrActiveId = data.active_id;
-    const mismatch = data.active_id && String(data.active_id) !== String(state.activeSign.active_id);
-    $('#sign-qr-status').textContent = mismatch ? `识别到的活动 ${data.active_id} 与当前活动不一致，请重新识别。` : '二维码识别成功，已填入 enc 参数。';
-    $('#sign-qr-status').classList.toggle('warning', Boolean(mismatch));
+    useQrResult(await decodeQrImage(file));
   } catch (error) { toast(error.message, true); }
   finally { button.disabled = false; button.textContent = '识别二维码'; }
 });
