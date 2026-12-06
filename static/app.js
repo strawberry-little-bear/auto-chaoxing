@@ -624,6 +624,10 @@ $('#quiz-list').addEventListener('click', async (event) => {
 $('#generate-answers').addEventListener('click', async () => {
   const button = $('#generate-answers');
   const quizId = state.activeQuiz;
+  if (!quizId && state.homeworkDetail?.requires_temporary_save) {
+    toast('请先读取全部作业题目，再生成整份草稿', true);
+    return;
+  }
   const provider = state.settings.ai_provider === 'anthropic' ? 'Anthropic' : '配置的 AI 接口';
   askConfirm('使用 AI 生成答案草稿', `题目内容将发送给${provider}，可能产生费用。生成的答案需要人工核对，不会自动提交。`, async () => {
     button.disabled = true; button.textContent = '正在生成…';

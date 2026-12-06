@@ -1053,7 +1053,7 @@ class ChaoxingClient:
                     form = current_soup.select_one("form.ans-cc-work, form#submitTest")
                     if not form:
                         raise ChaoxingError(f"学习通未返回第 {page_index} 题的作答表单")
-                    form_data = []
+                    form_data = {}
                     # Only carry platform context fields. Sending answer inputs here could
                     # overwrite an answer the user has already entered on Chaoxing.
                     for field in form.select('input[type="hidden"][name]'):
@@ -1065,8 +1065,8 @@ class ChaoxingClient:
                         value = str(field.get("value") or "")
                         if name.lower() in {"answer", "answers", "content", "answertext"}:
                             continue
-                        form_data.append((name, value))
-                    form_data.append(("tempSave", "true"))
+                        form_data[name] = value
+                    form_data["tempSave"] = "true"
 
                     current_url = urlparse(str(current_response.url))
                     context_path = current_url.path.split("/work/phone/", 1)[0]
