@@ -418,9 +418,43 @@ class AutomationService:
             raise HTTPException(404, "作业不存在")
         work = dict(row)
         try:
-            # Read the live assignment first so the submit context and question IDs
-            # cannot silently come from a stale local snapshot.
-            detail = self.client.homework_detail(work, load_all=True)
+            cached_detail = json.loads(work.get("detail") or "{}")
+            cached_items = cached_detail.get("question_items") or []
+            cached_count = int(cached_detail.get("question_count") or 0)
+            cached_ids = [str(item.get("question_id") or "").strip() for item in cached_items]
+            cache_is_complete = (
+                cached_detail.get("pagination_version") == 7
+                and cached_items
+                and cached_count == len(cached_items)
+                and all(cached_ids)
+                and len(set(cached_ids)) == len(cached_ids)
+            )
+
+            detail = None
+            if cache_is_complete:
+                # Refresh the live submit token and confirm the assignment still
+                # matches, without re-reading every page just before submission.
+                first_page = self.client.homework_detail(work, load_all=False)
+                live_items = first_page.get("question_items") or []
+                same_first_question = bool(
+                    live_items
+                    and str(live_items[0].get("question_id") or "").strip() == cached_ids[0]
+                    and re.sub(r"\s+", " ", str(live_items[0].get("content") or "")).strip().casefold()
+                    == re.sub(r"\s+", " ", str(cached_items[0].get("content") or "")).strip().casefold()
+                )
+                if first_page.get("question_count") == cached_count and same_first_question:
+                    detail = first_page
+                    detail["question_items"] = cached_items
+                    detail["question_count"] = cached_count
+                    detail["requires_full_load"] = False
+                    detail["pagination_version"] = 7
+                    detail["text"] = cached_detail.get("text") or detail.get("text", "")
+                    detail["questions"] = cached_detail.get("questions") or detail.get("questions", [])
+
+            if detail is None:
+                # No matching complete cache: fall back to a full live read and
+                # keep the existing safeguards against repeated question IDs.
+                detail = self.client.homework_detail(work, load_all=True)
             if detail.get("requires_full_load"):
                 raise ChaoxingError("作业题目尚未完整读取，暂不能提交")
             missing = [
