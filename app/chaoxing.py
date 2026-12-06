@@ -627,8 +627,11 @@ class ChaoxingClient:
             raw_url = str(anchor.get("href") if anchor else item.get("data") or item.get("data-url") or "").strip()
             href = urljoin("https://mooc1.chaoxing.com/", raw_url) if raw_url else ""
             query = parse_qs(urlparse(href).query) if href else {}
-            work_id = (query.get("workId") or query.get("id") or [""])[0]
-            work_id = str(work_id or item.get("data-work-id") or item.get("data-workid") or item.get("data-id") or "").strip()
+            work_id = (query.get("workId") or query.get("taskrefId") or query.get("id") or [""])[0]
+            work_id = str(
+                work_id or item.get("data1") or item.get("data-work-id") or item.get("data-workid")
+                or item.get("data-id") or ""
+            ).strip()
             if not href and work_id:
                 href = (
                     "https://mooc1.chaoxing.com/work/selectWorkQuestion"
@@ -642,9 +645,9 @@ class ChaoxingClient:
             label_title, _, label_status = aria_label.partition(";")
             if not label_status:
                 label_title, _, label_status = aria_label.partition("；")
-            title_node = item.select_one("div.tit, .work-title, a")
+            title_node = item.select_one("div[role='text'] p, div.tit, .work-title, a")
             title = label_title.strip() or (title_node.get_text(" ", strip=True) if title_node else (anchor.get_text(" ", strip=True) if anchor else ""))
-            status_node = item.select_one("span.fr, .status")
+            status_node = item.select_one("div[role='text'] span, span.fr, .status")
             status_text = label_status.strip() or (status_node.get_text(" ", strip=True) if status_node else "")
             item_text = item.get_text(" ", strip=True)
             remaining = re.search(r"(?:剩余|截止|截止时间)[^；;]{0,40}", item_text)
