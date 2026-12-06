@@ -1358,8 +1358,12 @@ class ChaoxingClient:
             post_data = form_fields(form, question_id, current_answer_id, temp_save=True)
             page_referer = f"{page_url}?" + urlencode({**page_params, "workAnswerId": current_answer_id, "index": str(index)})
             response = self._request(
-                "POST", submit_url, params={"tempSave": "true"}, data=post_data,
-                headers={"Referer": page_referer, "X-Requested-With": "XMLHttpRequest"},
+                "POST", submit_url, params={"tempSave": "true"}, data=urlencode(post_data),
+                headers={
+                    "Referer": page_referer,
+                    "X-Requested-With": "XMLHttpRequest",
+                    "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
+                },
             )
             result = decode_result(response, submitting=False)
             next_answer_id = str(result.get("answerId") or result.get("answerid") or "").strip()
@@ -1374,7 +1378,11 @@ class ChaoxingClient:
         final_question_id = question_ids[-1]
         final_data = form_fields(last_form, final_question_id, current_answer_id, temp_save=False)
         final_response = self._request(
-            "POST", submit_url, params={"tempSave": "false"}, data=final_data,
-            headers={"Referer": last_referer, "X-Requested-With": "XMLHttpRequest"},
+            "POST", submit_url, params={"tempSave": "false"}, data=urlencode(final_data),
+            headers={
+                "Referer": last_referer,
+                "X-Requested-With": "XMLHttpRequest",
+                "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
+            },
         )
         return decode_result(final_response, submitting=True)
