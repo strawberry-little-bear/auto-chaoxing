@@ -357,14 +357,14 @@ class AutomationService:
             self._set_activity_status(active_id, "failed", str(exc))
             raise HTTPException(400, str(exc)) from exc
 
-    def sync_homework_detail(self, homework_id: int) -> dict:
+    def sync_homework_detail(self, homework_id: int, load_all: bool = False) -> dict:
         with db() as conn:
             row = conn.execute("SELECT * FROM homework WHERE id=?", (homework_id,)).fetchone()
         if not row:
             raise HTTPException(404, "作业不存在")
         work = dict(row)
         work["detail"] = json.loads(work["detail"])
-        detail = self.client.homework_detail(work)
+        detail = self.client.homework_detail(work, load_all=load_all)
         with db() as conn:
             old = json.loads(row["detail"])
             old.update(detail)

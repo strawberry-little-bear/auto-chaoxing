@@ -121,6 +121,11 @@ def homework_detail(homework_id: int):
     return service.sync_homework_detail(homework_id)
 
 
+@app.post("/api/homework/{homework_id}/detail/load-all")
+def homework_detail_load_all(homework_id: int):
+    return service.sync_homework_detail(homework_id, load_all=True)
+
+
 @app.post("/api/homework/{homework_id}/answers")
 def answers(homework_id: int, payload: AnswerIn):
     return service.save_answers(homework_id, payload.answers)

@@ -147,6 +147,7 @@
   <dialog id="detail-modal" class="modal modal-wide">
     <div class="modal-head"><div><p class="date-line" id="detail-kind">作业详情</p><h2 id="detail-title">题目与答案</h2></div><button type="button" class="close-btn" data-close="detail-modal" aria-label="关闭">×</button></div>
     <div id="detail-content" class="detail-content"></div>
+    <div id="homework-load-all" class="homework-load-all" hidden><p id="homework-load-all-note"></p><button class="btn btn-light" id="load-all-homework-questions">读取剩余题目</button></div>
     <div id="question-answer-list" class="question-answer-list"></div>
     <label class="field" id="legacy-answer-field">答案草稿<textarea id="answer-editor" rows="7" placeholder="请输入答案草稿"></textarea></label>
     <div class="modal-actions"><button class="btn btn-light" id="generate-answers">AI 生成草稿</button><a class="btn btn-light" id="platform-link" href="https://mobile.chaoxing.com/" target="_blank" rel="noopener">打开学习通核对 ↗</a><button class="btn btn-light" id="save-answers">保存答案草稿</button><button class="btn btn-primary" id="submit-quiz" hidden>提交到学习通</button></div>

@@ -541,6 +541,7 @@ $('#homework-list').addEventListener('click', async (event) => {
   $('#detail-title').textContent = work.title;
   $('#platform-link').href = work.url || 'https://mobile.chaoxing.com/';
   $('#detail-content').textContent = '正在读取题目…';
+  $('#homework-load-all').hidden = true;
   $('#question-answer-list').innerHTML = '';
   $('#question-answer-list').style.display = 'none';
   $('#legacy-answer-field').style.display = 'flex';
@@ -549,15 +550,49 @@ $('#homework-list').addEventListener('click', async (event) => {
   openModal('detail-modal'); button.disabled = true;
   try {
     const detail = await api(`/homework/${work.id}/detail`, { method: 'POST' });
+    state.homeworkDetail = detail;
     $('#detail-content').textContent = detail.text || '未读取到题目文本，请打开学习通查看。';
     const history = await api(`/homework/${work.id}/answers`);
     const payload = history.length ? JSON.parse(history[0].payload) : {};
     renderQuestionAnswers(detail, payload);
+    $('#homework-load-all').hidden = !detail.requires_temporary_save;
+    if (detail.requires_temporary_save) {
+      $('#homework-load-all-note').textContent = `目前只读到 ${detail.question_items?.length || 1} / ${detail.question_count} 题。学习通需要先暂存空白作答记录，才能继续读取后续题目。`;
+    }
     if (!Array.isArray(detail.question_items) || !detail.question_items.length) {
       $('#answer-editor').value = Object.entries(payload).map(([key, value]) => `${key} = ${value}`).join('\n');
     }
   } catch (error) { $('#detail-content').textContent = error.message; }
   finally { button.disabled = false; }
+});
+$('#load-all-homework-questions').addEventListener('click', () => {
+  const detail = state.homeworkDetail || {};
+  const total = Number(detail.question_count || 0);
+  askConfirm(
+    '读取剩余作业题目',
+    `学习通需要先暂存空白作答记录，才能逐题读取剩余题目。此操作会留下未提交的作答记录，可能影响学习通里已有的未提交答案；本机页面里的草稿不会发送，也不会正式交卷。请先确认平台上没有需要保留的未提交作答。确认继续读取${total ? `（共 ${total} 题）` : ''}？`,
+    async () => {
+      const button = $('#load-all-homework-questions');
+      const localAnswers = collectQuestionAnswers();
+      button.disabled = true; button.textContent = '正在读取…';
+      try {
+        const detail = await api(`/homework/${state.activeHomework}/detail/load-all`, { method: 'POST' });
+        state.homeworkDetail = detail;
+        $('#detail-content').textContent = detail.text || '未读取到题目文本，请打开学习通查看。';
+        renderQuestionAnswers(detail, localAnswers);
+        $('#homework-load-all').hidden = !detail.requires_temporary_save;
+        if (detail.requires_temporary_save) {
+          $('#homework-load-all-note').textContent = `已读取 ${detail.question_items?.length || 0} / ${detail.question_count} 题，学习通未能提供全部题目。`;
+          button.textContent = '重试读取剩余题目';
+        } else {
+          toast(`已读取全部 ${detail.question_items?.length || 0} 道题目`);
+        }
+      } catch (error) {
+        toast(error.message, true);
+        button.textContent = '重试读取剩余题目';
+      } finally { button.disabled = false; }
+    },
+  );
 });
 $('#quiz-list').addEventListener('click', async (event) => {
   const button = event.target.closest('[data-quiz]'); if (!button) return;
@@ -568,6 +603,7 @@ $('#quiz-list').addEventListener('click', async (event) => {
   $('#detail-title').textContent = quiz.title;
   $('#platform-link').href = quiz.url || 'https://mobile.chaoxing.com/';
   $('#detail-content').textContent = '正在读取题目…';
+  $('#homework-load-all').hidden = true;
   $('#question-answer-list').innerHTML = '';
   $('#question-answer-list').style.display = 'none';
   $('#legacy-answer-field').style.display = 'none';

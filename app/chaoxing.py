@@ -1010,7 +1010,7 @@ class ChaoxingClient:
             })
         return items[:100]
 
-    def homework_detail(self, work: dict) -> dict:
+    def homework_detail(self, work: dict, load_all: bool = False) -> dict:
         self.ensure_login()
         url = work.get("url")
         if not url:
@@ -1041,24 +1041,73 @@ class ChaoxingClient:
             question_count_match = re.search(r"\d+\s*/\s*(\d+)", card_text)
         question_count = min(_as_int(question_count_match.group(1)) or 0, 100) if question_count_match else 0
 
-        if question_items and question_count > len(question_items):
-            answer_id_node = soup.select_one("#workRelationAnswerId, #answerId")
-            answer_id = str(answer_id_node.get("value") or "").strip() if answer_id_node else ""
-            if answer_id:
-                pages = [question_items[0]]
-                for page_index in range(1, question_count):
-                    page_url = response.url.copy_merge_params({
+        entry_url = url
+        if load_all and question_items and question_count > len(question_items):
+            pages = []
+            original_page_text = page_text
+            original_question_soup = BeautifulSoup(str(soup), "html.parser")
+            current_soup = soup
+            current_response = response
+            for page_index in range(question_count):
+                if page_index:
+                    form = current_soup.select_one("form.ans-cc-work, form#submitTest")
+                    if not form:
+                        raise ChaoxingError(f"学习通未返回第 {page_index} 题的作答表单")
+                    form_data = []
+                    # Only carry platform context fields. Sending answer inputs here could
+                    # overwrite an answer the user has already entered on Chaoxing.
+                    for field in form.select('input[type="hidden"][name]'):
+                        if field.has_attr("disabled"):
+                            continue
+                        name = str(field.get("name") or "")
+                        if not name:
+                            continue
+                        value = str(field.get("value") or "")
+                        if name.lower() in {"answer", "answers", "content", "answertext"}:
+                            continue
+                        form_data.append((name, value))
+                    form_data.append(("tempSave", "true"))
+
+                    current_url = urlparse(str(current_response.url))
+                    context_path = current_url.path.split("/work/phone/", 1)[0]
+                    save_url = f"{current_url.scheme}://{current_url.netloc}{context_path}/work/phone/doNormalHomeWorkSubmit"
+                    saved = self._request(
+                        "POST",
+                        save_url,
+                        params={"tempSave": "true"},
+                        data=form_data,
+                        headers={
+                            "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
+                            "Referer": str(current_response.url),
+                            "X-Requested-With": "XMLHttpRequest",
+                        },
+                    )
+                    save_result = as_json(saved)
+                    if not isinstance(save_result, dict) or not save_result.get("status"):
+                        message = save_result.get("msg") if isinstance(save_result, dict) else ""
+                        raise ChaoxingError(str(message or "学习通未能暂存当前空答案，无法读取下一题"))
+                    answer_id = str(save_result.get("answerId") or "").strip()
+                    if not answer_id:
+                        raise ChaoxingError("学习通暂存后未返回下一题所需的 answerId")
+
+                    knowledge_node = current_soup.select_one("#knowledgeid")
+                    page_url = current_response.url.copy_merge_params({
                         "workAnswerId": answer_id,
+                        "knowledgeid": str(knowledge_node.get("value") or "0") if knowledge_node else "0",
                         "index": str(page_index),
                     })
-                    page_response = self._request("GET", str(page_url))
-                    page_soup = BeautifulSoup(text(page_response), "html.parser")
-                    page_items = self._homework_question_items(page_soup)
-                    if not page_items:
-                        continue
-                    page_items[0]["number"] = page_index + 1
-                    pages.extend(page_items[:1])
-                question_items = pages
+                    current_response = self._request("GET", str(page_url))
+                    current_soup = BeautifulSoup(text(current_response), "html.parser")
+
+                page_items = self._homework_question_items(current_soup)
+                if not page_items:
+                    raise ChaoxingError(f"学习通未能读取第 {page_index + 1} 题")
+                page_items[0]["number"] = page_index + 1
+                pages.extend(page_items[:1])
+
+            question_items = pages
+            soup = original_question_soup
+            page_text = original_page_text
 
         for tag in soup(["script", "style"]):
             tag.decompose()
@@ -1079,6 +1128,8 @@ class ChaoxingClient:
             "text": page_text[:20000],
             "questions": questions[:100],
             "question_items": question_items,
+            "question_count": question_count or len(question_items),
+            "requires_temporary_save": question_count > len(question_items),
             "kind": "作业",
-            "url": str(response.url),
+            "url": entry_url,
         }
