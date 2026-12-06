@@ -386,7 +386,7 @@ class AutomationService:
             )
         )
         if (
-            cached_detail.get("pagination_version") == 4
+            cached_detail.get("pagination_version") == 5
             and cached_items
             and cached_count == len(cached_items)
             and has_unique_questions
@@ -496,7 +496,7 @@ class AutomationService:
         question_count = int(detail.get("question_count") or len(detail.get("question_items") or []))
         if (
             detail.get("requires_full_load")
-            or (question_count > 1 and detail.get("pagination_version") != 4)
+            or (question_count > 1 and detail.get("pagination_version") != 5)
         ):
             raise HTTPException(409, "题目尚未读取完整，请先在作业详情中读取剩余题目，再生成整份草稿")
         if not detail.get("question_items"):

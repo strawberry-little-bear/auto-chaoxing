@@ -1149,7 +1149,7 @@ class ChaoxingClient:
             "question_count": question_count or len(question_items),
             "requires_temporary_save": False,
             "requires_full_load": question_count > len(question_items),
-            "pagination_version": 4 if load_all and question_count <= len(question_items) else 0,
+            "pagination_version": 5 if load_all and question_count <= len(question_items) else 0,
             "kind": "作业",
             "url": entry_url,
         }
