@@ -910,6 +910,25 @@ class ChaoxingClient:
 
     @staticmethod
     def _homework_question_items(soup: BeautifulSoup) -> list[dict]:
+        def option_text(node: Any, label_selectors: tuple[str, ...]) -> str:
+            option_soup = BeautifulSoup(str(node), "html.parser")
+            for label_node in option_soup.select(", ".join(label_selectors)):
+                label_node.decompose()
+            for image in option_soup.select("img"):
+                formula = ""
+                if "ans-formula-moudle" in image.get("class", []):
+                    try:
+                        formula_data = json.loads(str(image.get("data") or "{}"))
+                    except (TypeError, ValueError, json.JSONDecodeError):
+                        formula_data = {}
+                    formula = str(formula_data.get("formula") or "").strip()
+                replacement = formula or str(image.get("alt") or image.get("title") or "").strip()
+                if replacement:
+                    image.replace_with(replacement)
+                else:
+                    image.decompose()
+            return option_soup.get_text(" ", strip=True)
+
         homework_form = soup.select_one("form.ans-cc-work, form#submitTest")
         if homework_form:
             question_node = homework_form.select_one(".ans-cc.timuStyle.fontLabel.workWrap")
@@ -928,14 +947,7 @@ class ChaoxingClient:
                 name = str(letter_node.get("id") or "").strip() if letter_node else ""
                 if not name and letter_node:
                     name = letter_node.get_text(" ", strip=True)
-                option_soup = BeautifulSoup(str(option_node), "html.parser")
-                for label_node in option_soup.select(".centerSpan"):
-                    label_node.decompose()
-                option_content = option_soup.get_text(" ", strip=True)
-                if not option_content and letter_node:
-                    option_content = option_node.get_text(" ", strip=True)
-                    if name and option_content.startswith(name):
-                        option_content = option_content[len(name):].strip()
+                option_content = option_text(option_node, (".centerSpan",))
                 options.append({"name": name, "content": option_content})
 
             type_node = homework_form.select_one('input[name^="type"]')
@@ -985,15 +997,15 @@ class ChaoxingClient:
                 ".topic-option-list .option, .options li, .options .option, .answer-option, .option"
             )
             for option in option_nodes:
-                option_text = option.get_text(" ", strip=True)
-                if not option_text:
-                    continue
                 name_node = option.select_one(".option-letter, .option-name, .letter, .option-label")
                 name = name_node.get_text(" ", strip=True) if name_node else ""
+                visible_text = option_text(option, (".option-letter", ".option-name", ".letter", ".option-label"))
+                if not visible_text:
+                    continue
                 if not name:
-                    match = re.match(r"^([A-Za-zＡ-Ｚａ-ｚ]|[一二三四五六七八九十])\s*[.、:：)）]", option_text)
+                    match = re.match(r"^([A-Za-zＡ-Ｚａ-ｚ]|[一二三四五六七八九十])\s*[.、:：)）]", visible_text)
                     name = match.group(1) if match else ""
-                option_content = option_text[len(name):].lstrip(" .、:：)）") if name and option_text.startswith(name) else option_text
+                option_content = visible_text[len(name):].lstrip(" .、:：)）") if name and visible_text.startswith(name) else visible_text
                 option_key = (name, option_content)
                 if option_key in option_seen:
                     continue
@@ -1119,7 +1131,7 @@ class ChaoxingClient:
             "question_count": question_count or len(question_items),
             "requires_temporary_save": False,
             "requires_full_load": question_count > len(question_items),
-            "pagination_version": 3 if load_all and question_count <= len(question_items) else 0,
+            "pagination_version": 4 if load_all and question_count <= len(question_items) else 0,
             "kind": "作业",
             "url": entry_url,
         }
