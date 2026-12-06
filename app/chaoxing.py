@@ -988,6 +988,14 @@ class ChaoxingClient:
             else:
                 type_label = HOMEWORK_TYPE_LABELS.get(question_type, "其他题型")
             if content:
+                blank_inputs = homework_form.select(f'input[name^="answer{question_id}"]') if question_id else []
+                blank_count = max(
+                    [
+                        _as_int(re.sub(rf"^answer{re.escape(question_id)}", "", str(node.get("name") or ""))) or 0
+                        for node in blank_inputs
+                    ]
+                    or [0]
+                )
                 return [{
                     "number": 1,
                     "type": question_type,
@@ -996,6 +1004,7 @@ class ChaoxingClient:
                     "options": options,
                     "question_id": question_id,
                     "question_score": str(score_node.get("value") or "").strip() if score_node else "",
+                    "blank_count": blank_count,
                 }]
 
         candidates = soup.select(
@@ -1089,10 +1098,21 @@ class ChaoxingClient:
                 "enc_work": "encWork",
                 "source": "source",
                 "vx": "vx",
+                "api": "api",
+                "job_id": "jobid",
+                "old_work_id": "oldWorkId",
+                "old_school_id": "oldSchoolId",
+                "total_question_num": "totalQuestionNum",
+                "answer_id": "answerId",
+                "full_score": "fullScore",
             }.items():
                 node = homework_form.select_one(f'input[name="{input_name}"]')
+                if not node and field == "enc_work":
+                    node = homework_form.select_one('input[name="enc_work"]')
                 if node and node.get("value"):
                     submit_context[field] = str(node.get("value"))
+            submit_context["user_id"] = self.uid
+            submit_context["referer"] = str(response.url)
         page_text = soup.get_text("\n", strip=True)
         question_count_match = re.search(r"共包含\s*(\d+)\s*道题目", landing_text)
         if not question_count_match:
@@ -1192,7 +1212,8 @@ class ChaoxingClient:
         if not context.get("work_answer_id") or not context.get("work_id"):
             raise ChaoxingError("学习通未提供作业提交上下文，请重新读取作业后重试")
 
-        answer_list = []
+        question_ids = []
+        answer_fields = {}
         for item in items:
             number = str(item.get("number") or "")
             value = str(answers.get(number) or "").strip()
@@ -1201,41 +1222,78 @@ class ChaoxingClient:
                 raise ChaoxingError(f"请先填写第 {number} 题")
             if not question_id:
                 raise ChaoxingError(f"第 {number} 题缺少学习通题目编号，无法安全提交")
-            answer_list.append({
-                "questionId": question_id,
-                "answer": value,
-                "answertype": item.get("type"),
-                "questionScore": item.get("question_score") or "",
-                "answerid": "",
-                "isRight": "",
-                "ownScore": None,
-            })
+            question_ids.append(question_id)
+            question_type = _as_int(item.get("type"))
+            if question_type in (0, 1):
+                option_names = {str(option.get("name") or "").strip() for option in item.get("options", [])}
+                selected = [part.strip() for part in re.split(r"[,，\s]+", value) if part.strip()]
+                if selected and option_names and all(part in option_names for part in selected):
+                    value = "".join(selected)
+                answer_fields[f"answer{question_id}"] = value
+            elif question_type in (3, 16):
+                if value in {"正确", "对", "是", "√", "true", "True"}:
+                    value = "true"
+                elif value in {"错误", "错", "否", "×", "false", "False"}:
+                    value = "false"
+                answer_fields[f"answer{question_id}"] = value
+            elif question_type in (2, 9, 10):
+                parts = [part.strip() for part in re.split(r"\s*\|\s*|\r?\n", value)]
+                blank_count = max(_as_int(item.get("blank_count")) or 0, len(parts), 1)
+                for blank_index in range(1, blank_count + 1):
+                    answer_fields[f"answer{question_id}{blank_index}"] = parts[blank_index - 1] if blank_index <= len(parts) else ""
+                answer_fields[f"tiankongsize{question_id}"] = str(blank_count)
+            else:
+                answer_fields[f"answer{question_id}"] = value
+            answer_fields[f"answertype{question_id}"] = str(question_type if question_type is not None else "")
 
         try:
             total_score = sum(float(item.get("question_score") or 0) for item in items)
         except (TypeError, ValueError):
             total_score = 0
         params = {
-            "courseid": context.get("course_id") or work.get("course_id") or "",
+            "pyFlag": "",
+            "courseId": context.get("course_id") or work.get("course_id") or "",
             "classId": context.get("class_id") or work.get("class_id") or "",
-            "cpi": self.cpi or parse_qs(urlparse(str(work.get("url") or "")).query).get("cpi", [""])[0],
-            "workId": context.get("work_id"),
+            "api": context.get("api") or "1",
             "workAnswerId": context.get("work_answer_id"),
+            "answerId": context.get("answer_id") or "",
+            "totalQuestionNum": context.get("total_question_num") or str(len(items)),
+            "fullScore": context.get("full_score") or str(total_score),
             "knowledgeid": context.get("knowledge_id") or "0",
-            "enc": context.get("enc") or "",
-            "enc_work": context.get("enc_work") or "",
-            "source": context.get("source") or "0",
-            "answer": json.dumps(answer_list, ensure_ascii=False),
-            "totalScore": str(total_score),
-            "pyAnswer": "",
+            "oldSchoolId": context.get("old_school_id") or "",
+            "oldWorkId": context.get("old_work_id") or "",
+            "jobid": context.get("job_id") or work.get("work_id") or context.get("work_id") or "",
+            "workRelationId": context.get("work_id"),
+            "enc": "",
+            "enc_work": context.get("enc_work") or context.get("enc") or "",
+            "userId": context.get("user_id") or self.uid,
+            "cpi": work.get("cpi") or parse_qs(urlparse(str(work.get("url") or "")).query).get("cpi", [""])[0] or self.cpi,
+            "workTimesEnc": "",
+            "randomOptions": "false",
+            "isAccessibleCustomFid": "0",
+            "answerwqbid": ",".join(question_ids) + ",",
+            **answer_fields,
         }
         if context.get("vx") == "1":
             params["vx"] = "1"
+        submit_url = "https://mooc1.chaoxing.com/mooc-ans/work/addStudentWorkNew"
+        query = {
+            "_classId": params["classId"],
+            "courseid": params["courseId"],
+            "token": params["enc_work"],
+            "totalQuestionNum": params["totalQuestionNum"],
+            "ua": "pc",
+            "formType": "post",
+            "saveStatus": "1",
+            "version": "1",
+            "tempsave": "1",
+        }
         response = self._request(
             "POST",
-            "https://mooc1-api.chaoxing.com/work/addStudentWorkNew",
-            data=params,
-            headers={"Referer": str(work.get("url") or "https://mooc1.chaoxing.com/")},
+            submit_url,
+            params=query,
+            files={key: (None, str(value)) for key, value in params.items()},
+            headers={"Referer": str(context.get("referer") or work.get("url") or "https://mooc1.chaoxing.com/")},
         )
         result = as_json(response)
         if isinstance(result, dict):
