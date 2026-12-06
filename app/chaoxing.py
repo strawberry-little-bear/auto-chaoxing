@@ -46,6 +46,21 @@ def _as_int(value: Any) -> int | None:
         return None
 
 
+def _quiz_is_submitted(item: dict) -> bool:
+    """Normalize the several completion flags used by the quiz list APIs."""
+    for key in ("isSubmitted", "is_submit", "submitted", "hasAnswered"):
+        value = item.get(key)
+        if value is True or str(value).strip().lower() in {"1", "true", "yes", "已提交", "已完成"}:
+            return True
+    for key in ("answerStatus", "answer_status", "submitStatus", "submit_status", "status", "answerState"):
+        value = item.get(key)
+        if isinstance(value, str) and any(token in value.lower() for token in ("已提交", "已完成", "已答题", "submitted", "completed")):
+            return True
+        if key == "answerStatus" and str(value).strip() in {"3", "4"}:
+            return True
+    return False
+
+
 def _timestamp(value: Any) -> float:
     try:
         number = float(value)
@@ -673,13 +688,12 @@ class ChaoxingClient:
             quiz_id = str(item.get("id") or item.get("examId") or item.get("taskId") or item.get("examTaskId") or "")
             if not quiz_id:
                 continue
-            answer_status = item.get("answerStatus")
             result.append({
                 "quiz_id": quiz_id,
                 "course_id": course["course_id"],
                 "class_id": course["class_id"],
                 "title": str(item.get("title") or item.get("name") or "课堂小测"),
-                "status": "submitted" if answer_status == 3 else "pending",
+                "status": "submitted" if _quiz_is_submitted(item) else "pending",
                 "deadline": str(item.get("endTime") or item.get("leftTime") or item.get("deadline") or ""),
                 "url": str(item.get("phoneEnterUrl") or item.get("url") or ""),
                 "detail": item,

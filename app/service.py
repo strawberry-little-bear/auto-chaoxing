@@ -122,6 +122,23 @@ class AutomationService:
             if cursor.rowcount == 0:
                 raise HTTPException(404, "课程不存在")
 
+    @staticmethod
+    def _quiz_submitted(detail: dict, local_status: str = "") -> bool:
+        """Keep a submitted quiz from being downgraded by a stale activity response."""
+        if local_status == "submitted" or detail.get("submitted_to_platform"):
+            return True
+        for key in ("if_signed", "isSubmitted", "is_submit", "submitted", "hasAnswered"):
+            value = detail.get(key)
+            if value is True or str(value).lower() in {"1", "true", "yes", "已提交", "已完成"}:
+                return True
+        for key in ("answerStatus", "answer_status", "submitStatus", "submit_status", "answerState"):
+            value = detail.get(key)
+            if isinstance(value, str) and any(token in value for token in ("已提交", "已完成", "已答题", "submitted", "completed")):
+                return True
+            if key == "answerStatus" and str(value).strip() in {"3", "4"}:
+                return True
+        return False
+
     def scan_once(self) -> dict:
         result = {"new_signs": 0, "new_homework": 0, "new_quizzes": 0, "sign_results": [], "errors": []}
         if time.time() < self._cooldown_until:
@@ -158,16 +175,27 @@ class AutomationService:
                         quiz = {
                             "quiz_id": f"activity:{activity['active_id']}",
                             "course_id": course["course_id"], "class_id": course["class_id"],
-                            "title": activity["title"], "status": "submitted" if detail.get("if_signed") else "pending",
+                            "title": activity["title"], "status": "submitted" if self._quiz_submitted(detail) else "pending",
                             "deadline": str(detail.get("end_time") or ""), "url": detail.get("url") or "", "detail": detail,
                         }
                         with db() as conn:
+                            existing = conn.execute(
+                                "SELECT status, detail FROM quizzes WHERE quiz_id=? AND course_id=? AND class_id=?",
+                                (quiz["quiz_id"], quiz["course_id"], quiz["class_id"]),
+                            ).fetchone()
+                            old_detail = json.loads(existing["detail"] or "{}") if existing else {}
+                            if self._quiz_submitted(old_detail, existing["status"] if existing else ""):
+                                quiz["status"] = "submitted"
+                            merged_detail = dict(old_detail)
+                            merged_detail.update(quiz["detail"])
+                            if old_detail.get("submitted_to_platform"):
+                                merged_detail["submitted_to_platform"] = True
                             conn.execute(
                                 "INSERT INTO quizzes(quiz_id, course_id, class_id, title, status, deadline, url, detail) "
                                 "VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(quiz_id, course_id, class_id) DO UPDATE SET "
-                                "title=excluded.title, status=excluded.status, deadline=excluded.deadline, url=excluded.url",
+                                "title=excluded.title, status=excluded.status, deadline=excluded.deadline, url=excluded.url, detail=excluded.detail",
                                 (quiz["quiz_id"], quiz["course_id"], quiz["class_id"], quiz["title"], quiz["status"],
-                                 quiz["deadline"], quiz["url"], json.dumps(quiz["detail"], ensure_ascii=False)),
+                                 quiz["deadline"], quiz["url"], json.dumps(merged_detail, ensure_ascii=False)),
                             )
                         if quiz["status"] == "pending":
                             result["new_quizzes"] += 1

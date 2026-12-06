@@ -520,6 +520,22 @@ def test_quiz_list_allows_course_without_exam_feature():
     assert client.quizzes({"course_id": "1", "class_id": "2"}) == []
 
 
+def test_quiz_status_recognizes_platform_completion_flags():
+    from app.chaoxing import _quiz_is_submitted
+
+    assert _quiz_is_submitted({"answerStatus": 3}) is True
+    assert _quiz_is_submitted({"answerStatus": "已提交"}) is True
+    assert _quiz_is_submitted({"isSubmitted": 1}) is True
+    assert _quiz_is_submitted({"answerStatus": 0}) is False
+
+
+def test_service_quiz_status_preserves_local_submission():
+    assert AutomationService._quiz_submitted({"submitted_to_platform": True}, "pending") is True
+    assert AutomationService._quiz_submitted({}, "submitted") is True
+    assert AutomationService._quiz_submitted({"if_signed": 1}) is True
+    assert AutomationService._quiz_submitted({"if_signed": 0}) is False
+
+
 def test_quiz_detail_parses_practice_question_list():
     html = '''<div class="top-box"><div class="question-list"><div class="topic-title">1. 随堂练习题</div><div class="topic-options">A. 甲 B. 乙</div></div><div class="question-list"><div class="topic-title">2. 第二题</div></div></div>'''
 
