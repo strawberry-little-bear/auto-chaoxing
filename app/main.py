@@ -131,6 +131,11 @@ def answers(homework_id: int, payload: AnswerIn):
     return service.save_answers(homework_id, payload.answers)
 
 
+@app.post("/api/homework/{homework_id}/submit")
+def submit_homework_answers(homework_id: int, payload: AnswerIn):
+    return service.submit_homework_answers(homework_id, payload.answers)
+
+
 @app.post("/api/homework/{homework_id}/generate")
 def generate_answers(homework_id: int):
     return service.generate_answers(homework_id)

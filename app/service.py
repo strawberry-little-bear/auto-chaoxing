@@ -386,12 +386,12 @@ class AutomationService:
             )
         )
         if (
-            cached_detail.get("pagination_version") == 6
+            cached_detail.get("pagination_version") == 7
             and cached_items
             and cached_count == len(cached_items)
             and has_unique_questions
         ):
-            return cached_detail
+            return {key: value for key, value in cached_detail.items() if key != "submit_context"}
         detail = self.client.homework_detail(work, load_all=load_all)
         with db() as conn:
             old = json.loads(row["detail"])
@@ -400,7 +400,7 @@ class AutomationService:
                 "UPDATE homework SET detail=?, url=COALESCE(NULLIF(?, ''), url) WHERE id=?",
                 (json.dumps(old, ensure_ascii=False), detail.get("url", ""), homework_id),
             )
-        return detail
+        return {key: value for key, value in detail.items() if key != "submit_context"}
 
     def save_answers(self, homework_id: int, answers: dict[str, str]) -> dict:
         with db() as conn:
@@ -410,6 +410,42 @@ class AutomationService:
             conn.execute("INSERT INTO answers(homework_id, payload) VALUES (?, ?)", (homework_id, json.dumps(answers, ensure_ascii=False)))
         log("INFO", f"已保存作业 {homework_id} 的答案草稿")
         return {"saved": True, "submitted_to_platform": False}
+
+    def submit_homework_answers(self, homework_id: int, answers: dict[str, str]) -> dict:
+        with db() as conn:
+            row = conn.execute("SELECT * FROM homework WHERE id=?", (homework_id,)).fetchone()
+        if not row:
+            raise HTTPException(404, "作业不存在")
+        work = dict(row)
+        try:
+            # Read the live assignment first so the submit context and question IDs
+            # cannot silently come from a stale local snapshot.
+            detail = self.client.homework_detail(work, load_all=True)
+            if detail.get("requires_full_load"):
+                raise ChaoxingError("作业题目尚未完整读取，暂不能提交")
+            missing = [
+                str(item.get("number") or "") for item in detail.get("question_items", [])
+                if not str(answers.get(str(item.get("number") or "")) or "").strip()
+            ]
+            if missing:
+                raise ChaoxingError(f"请先填写第 {'、'.join(missing)} 题")
+            result = self.client.submit_homework(work, detail, answers)
+        except ChaoxingError as exc:
+            log("WARNING", f"作业 {work['title']} 提交失败：{exc}")
+            raise HTTPException(400, str(exc)) from exc
+
+        detail["submitted_to_platform"] = True
+        with db() as conn:
+            conn.execute(
+                "UPDATE homework SET status='submitted', detail=? WHERE id=?",
+                (json.dumps(detail, ensure_ascii=False), homework_id),
+            )
+            conn.execute(
+                "INSERT INTO answers(homework_id, payload) VALUES (?, ?)",
+                (homework_id, json.dumps(answers, ensure_ascii=False)),
+            )
+        log("INFO", f"作业 {work['title']} 已提交到学习通")
+        return {"submitted": True, "submitted_to_platform": True, "result": result}
 
     def sync_quiz_detail(self, quiz_id: int) -> dict:
         with db() as conn:
@@ -496,7 +532,7 @@ class AutomationService:
         question_count = int(detail.get("question_count") or len(detail.get("question_items") or []))
         if (
             detail.get("requires_full_load")
-            or (question_count > 1 and detail.get("pagination_version") != 6)
+            or (question_count > 1 and detail.get("pagination_version") != 7)
         ):
             raise HTTPException(409, "题目尚未读取完整，请先在作业详情中读取剩余题目，再生成整份草稿")
         if not detail.get("question_items"):

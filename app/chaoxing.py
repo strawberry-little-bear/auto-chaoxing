@@ -980,6 +980,7 @@ class ChaoxingClient:
             question_type = _as_int(type_node.get("value")) if type_node else None
             question_id_node = homework_form.select_one('input[name="questionId"]')
             question_id = str(question_id_node.get("value") or "").strip() if question_id_node else ""
+            score_node = homework_form.select_one(f'input[name="score{question_id}"]') if question_id else None
             if question_type is None:
                 question_type, type_label = ChaoxingClient._homework_type(
                     content, " ".join(question_node.get("class", [])), options
@@ -994,6 +995,7 @@ class ChaoxingClient:
                     "content": content,
                     "options": options,
                     "question_id": question_id,
+                    "question_score": str(score_node.get("value") or "").strip() if score_node else "",
                 }]
 
         candidates = soup.select(
@@ -1074,6 +1076,23 @@ class ChaoxingClient:
             soup = BeautifulSoup(text(response), "html.parser")
 
         question_items = self._homework_question_items(soup)
+        submit_context = {}
+        homework_form = soup.select_one("form.ans-cc-work, form#submitTest")
+        if homework_form:
+            for field, input_name in {
+                "course_id": "courseId",
+                "class_id": "classId",
+                "work_id": "workRelationId",
+                "work_answer_id": "workRelationAnswerId",
+                "knowledge_id": "knowledgeid",
+                "enc": "enc",
+                "enc_work": "encWork",
+                "source": "source",
+                "vx": "vx",
+            }.items():
+                node = homework_form.select_one(f'input[name="{input_name}"]')
+                if node and node.get("value"):
+                    submit_context[field] = str(node.get("value"))
         page_text = soup.get_text("\n", strip=True)
         question_count_match = re.search(r"共包含\s*(\d+)\s*道题目", landing_text)
         if not question_count_match:
@@ -1154,10 +1173,78 @@ class ChaoxingClient:
             "text": page_text[:20000],
             "questions": questions[:100],
             "question_items": question_items,
+            "submit_context": submit_context,
             "question_count": question_count or len(question_items),
             "requires_temporary_save": False,
             "requires_full_load": question_count > len(question_items),
-            "pagination_version": 6 if load_all and question_count <= len(question_items) else 0,
+            "pagination_version": 7 if load_all and question_count <= len(question_items) else 0,
             "kind": "作业",
             "url": entry_url,
         }
+
+    def submit_homework(self, work: dict, detail: dict, answers: dict[str, str]) -> dict:
+        """Submit a completed homework using Chaoxing's student-work endpoint."""
+        self.ensure_login()
+        context = detail.get("submit_context") or {}
+        items = detail.get("question_items") or []
+        if detail.get("requires_full_load") or not items:
+            raise ChaoxingError("作业题目尚未完整读取，暂不能提交")
+        if not context.get("work_answer_id") or not context.get("work_id"):
+            raise ChaoxingError("学习通未提供作业提交上下文，请重新读取作业后重试")
+
+        answer_list = []
+        for item in items:
+            number = str(item.get("number") or "")
+            value = str(answers.get(number) or "").strip()
+            question_id = str(item.get("question_id") or "").strip()
+            if not value:
+                raise ChaoxingError(f"请先填写第 {number} 题")
+            if not question_id:
+                raise ChaoxingError(f"第 {number} 题缺少学习通题目编号，无法安全提交")
+            answer_list.append({
+                "questionId": question_id,
+                "answer": value,
+                "answertype": item.get("type"),
+                "questionScore": item.get("question_score") or "",
+                "answerid": "",
+                "isRight": "",
+                "ownScore": None,
+            })
+
+        try:
+            total_score = sum(float(item.get("question_score") or 0) for item in items)
+        except (TypeError, ValueError):
+            total_score = 0
+        params = {
+            "courseid": context.get("course_id") or work.get("course_id") or "",
+            "classId": context.get("class_id") or work.get("class_id") or "",
+            "cpi": self.cpi or parse_qs(urlparse(str(work.get("url") or "")).query).get("cpi", [""])[0],
+            "workId": context.get("work_id"),
+            "workAnswerId": context.get("work_answer_id"),
+            "knowledgeid": context.get("knowledge_id") or "0",
+            "enc": context.get("enc") or "",
+            "enc_work": context.get("enc_work") or "",
+            "source": context.get("source") or "0",
+            "answer": json.dumps(answer_list, ensure_ascii=False),
+            "totalScore": str(total_score),
+            "pyAnswer": "",
+        }
+        if context.get("vx") == "1":
+            params["vx"] = "1"
+        response = self._request(
+            "POST",
+            "https://mooc1-api.chaoxing.com/work/addStudentWorkNew",
+            data=params,
+            headers={"Referer": str(work.get("url") or "https://mooc1.chaoxing.com/")},
+        )
+        result = as_json(response)
+        if isinstance(result, dict):
+            status = str(result.get("status", result.get("result", result.get("code", "")))).strip().lower()
+            if status in {"1", "true", "success", "ok"}:
+                return result
+            message = str(result.get("msg") or result.get("message") or result.get("errorMsg") or "学习通未确认作业提交")
+            raise ChaoxingError(message)
+        body = text(response).strip()
+        if body.lower() in {"1", "true", "success", "ok"}:
+            return {"status": 1, "message": "作业已提交"}
+        raise ChaoxingError("学习通未确认作业提交，请打开平台核对提交状态")

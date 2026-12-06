@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#172b4d">
   <title>Auto Chaoxing · 学习自动化控制台</title>
   <link rel="icon" type="image/svg+xml" href="/static/auto-chaoxing-logo.svg">
-  <link rel="stylesheet" href="/static/styles.css?v=20261206-homework-read-state-v1">
+  <link rel="stylesheet" href="/static/styles.css?v=20261206-homework-submit-v2">
 </head>
 <body>
   <div class="shell">
@@ -91,7 +91,7 @@
 
       <section class="view" id="view-homework">
         <div class="page-heading"><div><p class="date-line">作业</p><h1>作业管理。</h1><p class="subtitle">集中查看待完成作业，读取题目并整理答案草稿。</p></div><button class="btn btn-primary" id="sync-homework">↻ 刷新作业</button></div>
-        <div class="info-banner"><span class="info-icon">i</span><p>作业提交涉及平台表单校验。控制台会读取题目并保存答案草稿；提交前请打开学习通核对，避免误交。</p></div>
+        <div class="info-banner"><span class="info-icon">i</span><p>填写或核对每道题答案后，可在详情中确认提交到学习通。提交后可能影响成绩，请先检查答案。</p></div>
         <div class="homework-list" id="homework-list"><div class="empty-state panel">暂无作业记录，扫描课程后会自动汇总。</div></div>
       </section>
 
@@ -150,7 +150,7 @@
     <div id="homework-load-all" class="homework-load-all" hidden><p id="homework-load-all-note"></p><button class="btn btn-light" id="load-all-homework-questions">读取剩余题目</button></div>
     <div id="question-answer-list" class="question-answer-list"></div>
     <label class="field" id="legacy-answer-field">答案草稿<textarea id="answer-editor" rows="7" placeholder="请输入答案草稿"></textarea></label>
-    <div class="modal-actions"><button class="btn btn-light" id="generate-answers">AI 生成草稿</button><a class="btn btn-light" id="platform-link" href="https://mobile.chaoxing.com/" target="_blank" rel="noopener">打开学习通核对 ↗</a><button class="btn btn-light" id="save-answers">保存答案草稿</button><button class="btn btn-primary" id="submit-quiz" hidden>提交到学习通</button></div>
+    <div class="modal-actions"><button class="btn btn-light" id="generate-answers">AI 生成草稿</button><a class="btn btn-light" id="platform-link" href="https://mobile.chaoxing.com/" target="_blank" rel="noopener">打开学习通核对 ↗</a><button class="btn btn-light" id="save-answers">保存答案草稿</button><button class="btn btn-primary" id="submit-answers" hidden>提交到学习通</button></div>
   </dialog>
 
   <dialog id="sign-modal" class="modal modal-small">
@@ -180,6 +180,6 @@
   <dialog id="notification-modal" class="modal modal-small" aria-labelledby="notification-title"><div class="modal-head"><div><p class="date-line">新内容提醒</p><h2 id="notification-title">有新的学习事项</h2></div><button type="button" class="close-btn" id="notification-close" aria-label="关闭">×</button></div><p class="modal-copy" id="notification-count"></p><ul class="notification-list" id="notification-list" aria-live="polite"></ul><div class="modal-actions"><button type="button" class="btn btn-primary" id="notification-ok">知道了</button></div></dialog>
   <div id="toast" class="toast" role="status"></div>
   <script src="/static/vendor/jsQR.js"></script>
-  <script src="/static/app.js?v=20261206-homework-read-state-v1"></script>
+  <script src="/static/app.js?v=20261206-homework-submit-v2"></script>
 </body>
 </html>

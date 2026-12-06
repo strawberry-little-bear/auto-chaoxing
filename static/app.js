@@ -152,10 +152,16 @@ function fillQuestionAnswers(answers = {}) {
   });
 }
 
-function updateQuizSubmitButton() {
-  const button = $('#submit-quiz');
+function updateSubmitButton() {
+  const button = $('#submit-answers');
   if (!button) return;
-  const enabled = Boolean(state.activeQuiz && state.settings.allow_quiz_submit);
+  const homeworkReady = Boolean(
+    state.activeHomework
+    && Array.isArray(state.homeworkDetail?.question_items)
+    && state.homeworkDetail.question_items.length
+    && !state.homeworkDetail.requires_full_load
+  );
+  const enabled = homeworkReady || Boolean(state.activeQuiz && state.settings.allow_quiz_submit);
   button.hidden = !enabled;
   button.textContent = '提交到学习通';
 }
@@ -536,6 +542,7 @@ $('#sync-quizzes').addEventListener('click', async (event) => {
 $('#homework-list').addEventListener('click', async (event) => {
   const button = event.target.closest('[data-work]'); if (!button) return;
   state.activeHomework = Number(button.dataset.work); state.activeQuiz = null;
+  state.homeworkDetail = null;
   const work = state.homework.find((item) => item.id === state.activeHomework);
   $('#detail-kind').textContent = '作业详情';
   $('#detail-title').textContent = work.title;
@@ -546,7 +553,7 @@ $('#homework-list').addEventListener('click', async (event) => {
   $('#question-answer-list').style.display = 'none';
   $('#legacy-answer-field').style.display = 'flex';
   $('#answer-editor').value = '';
-  $('#submit-quiz').hidden = true;
+  $('#submit-answers').hidden = true;
   openModal('detail-modal'); button.disabled = true;
   try {
     const detail = await api(`/homework/${work.id}/detail`, { method: 'POST' });
@@ -555,6 +562,7 @@ $('#homework-list').addEventListener('click', async (event) => {
     const history = await api(`/homework/${work.id}/answers`);
     const payload = history.length ? JSON.parse(history[0].payload) : {};
     renderQuestionAnswers(detail, payload);
+    updateSubmitButton();
     $('#homework-load-all').hidden = !detail.requires_full_load;
     if (detail.requires_full_load) {
       $('#homework-load-all-note').textContent = `目前已读取 ${detail.question_items?.length || 0} / ${detail.question_count} 题。点击重试补齐后续题目。`;
@@ -573,6 +581,7 @@ $('#load-all-homework-questions').addEventListener('click', () => {
     state.homeworkDetail = detail;
     $('#detail-content').textContent = detail.text || '未读取到题目文本，请打开学习通查看。';
     renderQuestionAnswers(detail, localAnswers);
+    updateSubmitButton();
     $('#homework-load-all').hidden = !detail.requires_full_load;
     if (detail.requires_full_load) {
       $('#homework-load-all-note').textContent = `目前已读取 ${detail.question_items?.length || 0} / ${detail.question_count} 题。点击重试补齐后续题目。`;
@@ -600,7 +609,7 @@ $('#quiz-list').addEventListener('click', async (event) => {
   $('#question-answer-list').style.display = 'none';
   $('#legacy-answer-field').style.display = 'none';
   $('#answer-editor').value = '';
-  updateQuizSubmitButton();
+  updateSubmitButton();
   openModal('detail-modal'); button.disabled = true;
   try {
     const detail = await api(`/quizzes/${quiz.id}/detail`, { method: 'POST' });
@@ -609,7 +618,7 @@ $('#quiz-list').addEventListener('click', async (event) => {
     const payload = history.length ? JSON.parse(history[0].payload) : {};
     renderQuestionAnswers(detail, payload);
     $('#detail-content').textContent = detail.text || '未读取到题目文本，请打开学习通查看。';
-    updateQuizSubmitButton();
+    updateSubmitButton();
   } catch (error) { $('#detail-content').textContent = error.message; }
   finally { button.disabled = false; }
 });
@@ -647,22 +656,27 @@ $('#save-answers').addEventListener('click', async () => {
   catch (error) { toast(error.message, true); }
 });
 
-$('#submit-quiz').addEventListener('click', () => {
+$('#submit-answers').addEventListener('click', () => {
   const quizId = state.activeQuiz;
-  if (!quizId) return;
-  const detail = JSON.parse((state.quizzes.find((item) => item.id === quizId) || {}).detail || '{}');
+  const homeworkId = state.activeHomework;
+  if (!quizId && !homeworkId) return;
+  const detail = quizId
+    ? JSON.parse((state.quizzes.find((item) => item.id === quizId) || {}).detail || '{}')
+    : (state.homeworkDetail || {});
   const items = Array.isArray(detail.question_items) ? detail.question_items : $$('[data-question-answer]').map((input) => ({ number: input.dataset.questionAnswer }));
   const answers = collectQuestionAnswers();
   const missing = items.filter((item) => !String(answers[String(item.number)] || '').trim()).map((item) => item.number);
   if (missing.length) { toast(`请先填写第 ${missing.join('、')} 题`, true); return; }
-  askConfirm('提交课堂小测', '答案将提交到学习通。提交后可能影响成绩，确定继续吗？', async () => {
-    const button = $('#submit-quiz');
+  const isHomework = Boolean(homeworkId);
+  askConfirm(isHomework ? '提交作业' : '提交课堂小测', '答案将提交到学习通。提交后可能影响成绩，确定继续吗？', async () => {
+    const button = $('#submit-answers');
     button.disabled = true; button.textContent = '正在提交…';
     try {
-      await api(`/quizzes/${quizId}/submit`, { method: 'POST', body: JSON.stringify({ answers }) });
-      toast('课堂小测已提交到学习通');
+      const path = isHomework ? `/homework/${homeworkId}/submit` : `/quizzes/${quizId}/submit`;
+      await api(path, { method: 'POST', body: JSON.stringify({ answers }) });
+      toast(isHomework ? '作业已提交到学习通' : '课堂小测已提交到学习通');
       closeModal('detail-modal');
-      await loadQuizzes();
+      if (isHomework) await loadHomework(); else await loadQuizzes();
       renderStatus();
     } catch (error) { toast(error.message, true); }
     finally { button.disabled = false; button.textContent = '提交到学习通'; }
