@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="720" viewBox="0 0 1200 720" role="img" aria-labelledby="title desc">
+  <title id="title">Auto Chaoxing 控制台预览</title>
+  <desc id="desc">展示总览、签到、作业和课堂练习状态的本地控制台界面。</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f8fbff"/><stop offset="1" stop-color="#eef3fb"/></linearGradient>
+    <linearGradient id="hero" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#1e376b"/><stop offset="1" stop-color="#3556a3"/></linearGradient>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" dy="10" stdDeviation="16" flood-color="#16325c" flood-opacity=".12"/></filter>
+  </defs>
+  <rect width="1200" height="720" rx="28" fill="url(#bg)"/>
+  <rect x="24" y="24" width="1152" height="672" rx="22" fill="#fff" filter="url(#shadow)"/>
+  <rect x="24" y="24" width="228" height="672" rx="22" fill="#172b4d"/>
+  <text x="54" y="74" fill="#fff" font-family="Arial,'Microsoft YaHei',sans-serif" font-size="24" font-weight="700">Auto Chaoxing</text>
+  <text x="54" y="101" fill="#aebbd2" font-family="Arial,'Microsoft YaHei',sans-serif" font-size="12">学习通本地控制台</text>
+  <g font-family="Arial,'Microsoft YaHei',sans-serif" font-size="15">
+    <rect x="42" y="142" width="192" height="42" rx="11" fill="#2d477c"/><text x="62" y="168" fill="#fff">⌂　总览</text>
+    <text x="62" y="224" fill="#c5d0e3">▤　我的课程</text>
+    <text x="62" y="270" fill="#c5d0e3">◎　签到记录</text><circle cx="208" cy="264" r="12" fill="#e8a75f"/><text x="204" y="269" fill="#fff" font-size="11">3</text>
+    <text x="62" y="316" fill="#c5d0e3">✎　作业管理</text>
+    <text x="62" y="362" fill="#c5d0e3">✓　课堂练习</text><circle cx="208" cy="356" r="12" fill="#70b695"/><text x="204" y="361" fill="#fff" font-size="11">1</text>
+    <text x="62" y="408" fill="#c5d0e3">⚙　偏好设置</text>
+    <text x="62" y="454" fill="#c5d0e3">☷　运行日志</text>
+  </g>
+  <circle cx="62" cy="632" r="19" fill="#e8eef8"/><text x="56" y="638" fill="#34518d" font-family="Arial,sans-serif" font-size="16" font-weight="700">A</text>
+  <text x="92" y="632" fill="#fff" font-family="Arial,'Microsoft YaHei',sans-serif" font-size="13">账号已连接</text><text x="92" y="651" fill="#9aaacc" font-family="Arial,'Microsoft YaHei',sans-serif" font-size="11">数据仅保存在这台电脑</text>
+  <g font-family="Arial,'Microsoft YaHei',sans-serif">
+    <text x="292" y="78" fill="#7c8da8" font-size="13">学习总览　·　偏好随时可调</text>
+    <text x="292" y="125" fill="#172b4d" font-size="29" font-weight="700">学习进度，一眼掌握。</text>
+    <text x="292" y="153" fill="#71829c" font-size="14">把签到、作业和课堂练习交给后台，你只关注真正重要的事。</text>
+    <rect x="292" y="182" width="828" height="148" rx="18" fill="url(#hero)"/>
+    <text x="322" y="220" fill="#b9c8ec" font-size="12">监控状态</text><text x="322" y="258" fill="#fff" font-size="25" font-weight="700">自动监控中</text><text x="322" y="286" fill="#d0dbf4" font-size="13">已连接 4 门课程，正在检查签到、作业与课堂练习。</text>
+    <rect x="928" y="218" width="150" height="43" rx="12" fill="#fff" fill-opacity=".14"/><text x="961" y="245" fill="#fff" font-size="13">暂停监控 Ⅱ</text>
+    <text x="292" y="378" fill="#172b4d" font-size="18" font-weight="700">今天需要关注</text>
+    <g>
+      <rect x="292" y="402" width="253" height="108" rx="16" fill="#fff8f1"/><circle cx="327" cy="437" r="17" fill="#f2b368"/><text x="320" y="444" fill="#fff" font-size="18">◎</text><text x="362" y="438" fill="#71829c" font-size="12">待处理签到</text><text x="362" y="472" fill="#172b4d" font-size="28" font-weight="700">3</text><text x="362" y="495" fill="#9a8a78" font-size="11">需要及时确认</text>
+      <rect x="562" y="402" width="253" height="108" rx="16" fill="#f1f8f5"/><circle cx="597" cy="437" r="17" fill="#73b897"/><text x="590" y="444" fill="#fff" font-size="18">✓</text><text x="632" y="438" fill="#71829c" font-size="12">待完成小测</text><text x="632" y="472" fill="#172b4d" font-size="28" font-weight="700">1</text><text x="632" y="495" fill="#7c978b" font-size="11">题目已读取</text>
+      <rect x="832" y="402" width="288" height="108" rx="16" fill="#f3f6ff"/><text x="862" y="438" fill="#71829c" font-size="12">最近一次同步</text><text x="862" y="472" fill="#172b4d" font-size="20" font-weight="700">今天 09:31</text><text x="862" y="495" fill="#7d8faf" font-size="11">运行日志正常</text>
+    </g>
+    <text x="292" y="565" fill="#172b4d" font-size="18" font-weight="700">课堂练习</text>
+    <rect x="292" y="584" width="828" height="75" rx="14" fill="#fbfcff" stroke="#e5ebf5"/>
+    <circle cx="327" cy="621" r="16" fill="#e8f5ee"/><text x="320" y="627" fill="#4e9c77" font-size="17">✓</text><text x="362" y="616" fill="#172b4d" font-size="14" font-weight="700">请选择 C</text><text x="362" y="640" fill="#8190a7" font-size="11">课堂小测　·　题目已结构化，可生成草稿</text><rect x="980" y="607" width="110" height="30" rx="9" fill="#edf2ff"/><text x="1003" y="627" fill="#4265b3" font-size="11">查看题目</text>
+  </g>
+</svg>

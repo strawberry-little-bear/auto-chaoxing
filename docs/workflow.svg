@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="360" viewBox="0 0 1200 360" role="img" aria-labelledby="title desc">
+  <title id="title">Auto Chaoxing 工作流程</title>
+  <desc id="desc">从登录、选课、监控到提醒、整理和提交的工作流程图。</desc>
+  <defs>
+    <linearGradient id="panel" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f7faff"/><stop offset="1" stop-color="#eef3fb"/></linearGradient>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" dy="8" stdDeviation="12" flood-color="#263d6c" flood-opacity=".12"/></filter>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M0,0 L10,5 L0,10 Z" fill="#7890be"/></marker>
+  </defs>
+  <rect width="1200" height="360" rx="24" fill="url(#panel)"/>
+  <text x="54" y="54" fill="#172b4d" font-family="Arial,'Microsoft YaHei',sans-serif" font-size="22" font-weight="700">从发现到处理，每一步都看得见</text>
+  <text x="54" y="80" fill="#71829c" font-family="Arial,'Microsoft YaHei',sans-serif" font-size="13">本地运行 · 定时扫描 · 弹窗提醒 · 逐项确认</text>
+  <g font-family="Arial,'Microsoft YaHei',sans-serif" text-anchor="middle">
+    <g filter="url(#shadow)"><rect x="54" y="136" width="174" height="120" rx="18" fill="#fff"/><circle cx="141" cy="172" r="22" fill="#e9efff"/><text x="141" y="180" fill="#4566b3" font-size="22">↗</text><text x="141" y="218" fill="#172b4d" font-size="15" font-weight="700">连接账号</text><text x="141" y="239" fill="#8290a8" font-size="11">本机加密保存</text></g>
+    <g filter="url(#shadow)"><rect x="278" y="136" width="174" height="120" rx="18" fill="#fff"/><circle cx="365" cy="172" r="22" fill="#e9f6ef"/><text x="365" y="180" fill="#4d9d78" font-size="22">▤</text><text x="365" y="218" fill="#172b4d" font-size="15" font-weight="700">选择课程</text><text x="365" y="239" fill="#8290a8" font-size="11">只监控需要的课程</text></g>
+    <g filter="url(#shadow)"><rect x="502" y="136" width="174" height="120" rx="18" fill="#fff"/><circle cx="589" cy="172" r="22" fill="#fff3e6"/><text x="589" y="180" fill="#d9964f" font-size="22">◌</text><text x="589" y="218" fill="#172b4d" font-size="15" font-weight="700">后台扫描</text><text x="589" y="239" fill="#8290a8" font-size="11">签到 · 作业 · 小测</text></g>
+    <g filter="url(#shadow)"><rect x="726" y="136" width="174" height="120" rx="18" fill="#fff"/><circle cx="813" cy="172" r="22" fill="#f2edff"/><text x="813" y="180" fill="#8667be" font-size="22">!</text><text x="813" y="218" fill="#172b4d" font-size="15" font-weight="700">弹窗提醒</text><text x="813" y="239" fill="#8290a8" font-size="11">新内容及时看到</text></g>
+    <g filter="url(#shadow)"><rect x="950" y="136" width="196" height="120" rx="18" fill="#172b4d"/><circle cx="1048" cy="172" r="22" fill="#dce7ff"/><text x="1048" y="180" fill="#395ba5" font-size="22">✓</text><text x="1048" y="218" fill="#fff" font-size="15" font-weight="700">整理与提交</text><text x="1048" y="239" fill="#b9c8e7" font-size="11">AI 草稿 · 人工确认 · 可选自动化</text></g>
+  </g>
+  <g stroke="#7890be" stroke-width="2" marker-end="url(#arrow)" fill="none"><path d="M228 196 H266"/><path d="M452 196 H490"/><path d="M676 196 H714"/><path d="M900 196 H938"/></g>
+</svg>
