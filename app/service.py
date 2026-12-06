@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import threading
 import time
 from datetime import datetime, timezone
@@ -367,12 +368,28 @@ class AutomationService:
         cached_detail = work["detail"]
         cached_items = cached_detail.get("question_items") or []
         cached_count = int(cached_detail.get("question_count") or 0)
+        cached_ids = [str(item.get("question_id") or "").strip() for item in cached_items]
+        cached_contents = [
+            re.sub(r"\s+", " ", str(item.get("content") or "")).strip().casefold()
+            for item in cached_items
+        ]
+        has_unique_questions = (
+            len(cached_items) == 1
+            or (
+                all(cached_ids)
+                and len(set(cached_ids)) == len(cached_ids)
+            )
+            or (
+                not any(cached_ids)
+                and all(cached_contents)
+                and len(set(cached_contents)) == len(cached_contents)
+            )
+        )
         if (
-            not load_all
-            and cached_detail.get("pagination_version") == 3
+            cached_detail.get("pagination_version") == 3
             and cached_items
-            and cached_count
-            and len(cached_items) >= cached_count
+            and cached_count == len(cached_items)
+            and has_unique_questions
         ):
             return cached_detail
         detail = self.client.homework_detail(work, load_all=load_all)
