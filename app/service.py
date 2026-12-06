@@ -357,7 +357,7 @@ class AutomationService:
             self._set_activity_status(active_id, "failed", str(exc))
             raise HTTPException(400, str(exc)) from exc
 
-    def sync_homework_detail(self, homework_id: int, load_all: bool = False) -> dict:
+    def sync_homework_detail(self, homework_id: int, load_all: bool = True) -> dict:
         with db() as conn:
             row = conn.execute("SELECT * FROM homework WHERE id=?", (homework_id,)).fetchone()
         if not row:
@@ -367,7 +367,13 @@ class AutomationService:
         cached_detail = work["detail"]
         cached_items = cached_detail.get("question_items") or []
         cached_count = int(cached_detail.get("question_count") or 0)
-        if not load_all and cached_items and cached_count and len(cached_items) >= cached_count:
+        if (
+            not load_all
+            and cached_detail.get("pagination_version") == 3
+            and cached_items
+            and cached_count
+            and len(cached_items) >= cached_count
+        ):
             return cached_detail
         detail = self.client.homework_detail(work, load_all=load_all)
         with db() as conn:
@@ -470,7 +476,11 @@ class AutomationService:
             raise HTTPException(404, "作业不存在")
         work = dict(row)
         detail = json.loads(work["detail"])
-        if detail.get("requires_temporary_save"):
+        question_count = int(detail.get("question_count") or len(detail.get("question_items") or []))
+        if (
+            detail.get("requires_full_load")
+            or (question_count > 1 and detail.get("pagination_version") != 3)
+        ):
             raise HTTPException(409, "题目尚未读取完整，请先在作业详情中读取剩余题目，再生成整份草稿")
         if not detail.get("question_items"):
             detail = self.sync_homework_detail(homework_id)

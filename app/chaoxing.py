@@ -940,6 +940,8 @@ class ChaoxingClient:
 
             type_node = homework_form.select_one('input[name^="type"]')
             question_type = _as_int(type_node.get("value")) if type_node else None
+            question_id_node = homework_form.select_one('input[name="questionId"]')
+            question_id = str(question_id_node.get("value") or "").strip() if question_id_node else ""
             if question_type is None:
                 question_type, type_label = ChaoxingClient._homework_type(
                     content, " ".join(question_node.get("class", [])), options
@@ -953,6 +955,7 @@ class ChaoxingClient:
                     "type_label": type_label,
                     "content": content,
                     "options": options,
+                    "question_id": question_id,
                 }]
 
         candidates = soup.select(
@@ -1010,7 +1013,7 @@ class ChaoxingClient:
             })
         return items[:100]
 
-    def homework_detail(self, work: dict, load_all: bool = False) -> dict:
+    def homework_detail(self, work: dict, load_all: bool = True) -> dict:
         self.ensure_login()
         url = work.get("url")
         if not url:
@@ -1046,65 +1049,50 @@ class ChaoxingClient:
             pages = []
             original_page_text = page_text
             original_question_soup = BeautifulSoup(str(soup), "html.parser")
-            current_soup = soup
-            current_response = response
+            form = soup.select_one("form.ans-cc-work, form#submitTest")
+            if not form:
+                raise ChaoxingError("学习通未返回作业题目表单")
+
+            def hidden_value(name: str, default: str = "") -> str:
+                node = form.select_one(f'input[name="{name}"]')
+                return str(node.get("value") or default) if node else default
+
+            answer_id = hidden_value("workRelationAnswerId")
+            if not answer_id:
+                raise ChaoxingError("学习通未提供作业作答上下文，无法翻阅后续题目")
+            current_url = urlparse(str(response.url))
+            context_path = current_url.path.split("/work/phone/", 1)[0]
+            page_url = f"{current_url.scheme}://{current_url.netloc}{context_path}/work/phone/doHomeWork"
             for page_index in range(question_count):
-                if page_index:
-                    form = current_soup.select_one("form.ans-cc-work, form#submitTest")
-                    if not form:
-                        raise ChaoxingError(f"学习通未返回第 {page_index} 题的作答表单")
-                    form_data = {}
-                    # Only carry platform context fields. Sending answer inputs here could
-                    # overwrite an answer the user has already entered on Chaoxing.
-                    for field in form.select('input[type="hidden"][name]'):
-                        if field.has_attr("disabled"):
-                            continue
-                        name = str(field.get("name") or "")
-                        if not name:
-                            continue
-                        value = str(field.get("value") or "")
-                        if name.lower() in {"answer", "answers", "content", "answertext"}:
-                            continue
-                        form_data[name] = value
-                    form_data["tempSave"] = "true"
-
-                    current_url = urlparse(str(current_response.url))
-                    context_path = current_url.path.split("/work/phone/", 1)[0]
-                    save_url = f"{current_url.scheme}://{current_url.netloc}{context_path}/work/phone/doNormalHomeWorkSubmit"
-                    saved = self._request(
-                        "POST",
-                        save_url,
-                        params={"tempSave": "true"},
-                        data=form_data,
-                        headers={
-                            "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
-                            "Referer": str(current_response.url),
-                            "X-Requested-With": "XMLHttpRequest",
-                        },
-                    )
-                    save_result = as_json(saved)
-                    if not isinstance(save_result, dict) or not save_result.get("status"):
-                        message = save_result.get("msg") if isinstance(save_result, dict) else ""
-                        raise ChaoxingError(str(message or "学习通未能暂存当前空答案，无法读取下一题"))
-                    answer_id = str(save_result.get("answerId") or "").strip()
-                    if not answer_id:
-                        raise ChaoxingError("学习通暂存后未返回下一题所需的 answerId")
-
-                    knowledge_node = current_soup.select_one("#knowledgeid")
-                    page_url = current_response.url.copy_merge_params({
+                if page_index == 0:
+                    page_soup = original_question_soup
+                else:
+                    params = {
+                        "courseId": hidden_value("courseId"),
+                        "classId": hidden_value("classId"),
+                        "workId": hidden_value("workRelationId"),
                         "workAnswerId": answer_id,
-                        "knowledgeid": str(knowledge_node.get("value") or "0") if knowledge_node else "0",
+                        "knowledgeid": hidden_value("knowledgeid", "0"),
+                        "enc": hidden_value("enc"),
+                        "mooc": "1",
+                        "source": "0",
                         "index": str(page_index),
-                    })
-                    current_response = self._request("GET", str(page_url))
-                    current_soup = BeautifulSoup(text(current_response), "html.parser")
+                        "keyboardDisplayRequiresUserAction": "1",
+                    }
+                    if hidden_value("vx") == "1":
+                        params["vx"] = "1"
+                    page_response = self._request("GET", page_url, params=params)
+                    page_soup = BeautifulSoup(text(page_response), "html.parser")
 
-                page_items = self._homework_question_items(current_soup)
+                page_items = self._homework_question_items(page_soup)
                 if not page_items:
                     raise ChaoxingError(f"学习通未能读取第 {page_index + 1} 题")
                 page_items[0]["number"] = page_index + 1
                 pages.extend(page_items[:1])
 
+            question_ids = [str(item.get("question_id") or "") for item in pages]
+            if all(question_ids) and len(set(question_ids)) != len(question_ids):
+                raise ChaoxingError("学习通分页返回了重复题目编号，已停止读取，避免把同一道题当成整份作业")
             question_items = pages
             soup = original_question_soup
             page_text = original_page_text
@@ -1129,7 +1117,9 @@ class ChaoxingClient:
             "questions": questions[:100],
             "question_items": question_items,
             "question_count": question_count or len(question_items),
-            "requires_temporary_save": question_count > len(question_items),
+            "requires_temporary_save": False,
+            "requires_full_load": question_count > len(question_items),
+            "pagination_version": 3 if load_all and question_count <= len(question_items) else 0,
             "kind": "作业",
             "url": entry_url,
         }
