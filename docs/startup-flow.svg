@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="300" viewBox="0 0 920 300" role="img" aria-labelledby="title desc">
+  <title id="title">Windows 一键启动流程</title>
+  <desc id="desc">start.bat 检测 Python、自动安装、创建虚拟环境、检查依赖并启动服务。</desc>
+  <defs>
+    <linearGradient id="line" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#315ee7"/>
+      <stop offset="1" stop-color="#13a88f"/>
+    </linearGradient>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="160%">
+      <feDropShadow dx="0" dy="8" stdDeviation="12" flood-color="#1a365d" flood-opacity=".12"/>
+    </filter>
+  </defs>
+  <rect width="920" height="300" rx="26" fill="#f6f9ff"/>
+  <text x="40" y="52" fill="#315ee7" font-size="12" font-weight="700" font-family="Microsoft YaHei, Noto Sans SC, sans-serif" letter-spacing="2">WINDOWS · START.BAT</text>
+  <text x="40" y="86" fill="#172b4d" font-size="25" font-weight="700" font-family="Microsoft YaHei, Noto Sans SC, sans-serif">双击一次，自动准备运行环境</text>
+  <line x1="80" y1="150" x2="840" y2="150" stroke="url(#line)" stroke-width="4" stroke-linecap="round"/>
+  <g font-family="Microsoft YaHei, Noto Sans SC, sans-serif" text-anchor="middle">
+    <g filter="url(#shadow)">
+      <circle cx="80" cy="150" r="30" fill="#315ee7"/>
+      <text x="80" y="157" fill="#fff" font-size="18" font-weight="700">1</text>
+    </g>
+    <text x="80" y="211" fill="#172b4d" font-size="15" font-weight="700">检测 Python</text>
+    <text x="80" y="234" fill="#718098" font-size="11">3.10+</text>
+
+    <g filter="url(#shadow)">
+      <circle cx="272" cy="150" r="30" fill="#446fe8"/>
+      <text x="272" y="157" fill="#fff" font-size="18" font-weight="700">2</text>
+    </g>
+    <text x="272" y="211" fill="#172b4d" font-size="15" font-weight="700">按需安装</text>
+    <text x="272" y="234" fill="#718098" font-size="11">winget / 官方安装包</text>
+
+    <g filter="url(#shadow)">
+      <circle cx="464" cy="150" r="30" fill="#438bc0"/>
+      <text x="464" y="157" fill="#fff" font-size="18" font-weight="700">3</text>
+    </g>
+    <text x="464" y="211" fill="#172b4d" font-size="15" font-weight="700">检查虚拟环境</text>
+    <text x="464" y="234" fill="#718098" font-size="11">创建或修复 .venv</text>
+
+    <g filter="url(#shadow)">
+      <circle cx="656" cy="150" r="30" fill="#1cae92"/>
+      <text x="656" y="157" fill="#fff" font-size="18" font-weight="700">4</text>
+    </g>
+    <text x="656" y="211" fill="#172b4d" font-size="15" font-weight="700">核对依赖</text>
+    <text x="656" y="234" fill="#718098" font-size="11">缺失时自动安装</text>
+
+    <g filter="url(#shadow)">
+      <circle cx="840" cy="150" r="30" fill="#0c9f86"/>
+      <text x="840" y="157" fill="#fff" font-size="18" font-weight="700">5</text>
+    </g>
+    <text x="840" y="211" fill="#172b4d" font-size="15" font-weight="700">启动控制台</text>
+    <text x="840" y="234" fill="#718098" font-size="11">127.0.0.1:8765</text>
+  </g>
+</svg>

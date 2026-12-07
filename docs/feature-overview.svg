@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="330" viewBox="0 0 920 330" role="img" aria-labelledby="title desc">
+  <title id="title">Auto Chaoxing 功能总览</title>
+  <desc id="desc">自动发现课程动态、人工安全确认和本地隐私保护三项能力。</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#172b4d"/>
+      <stop offset="0.58" stop-color="#244a7a"/>
+      <stop offset="1" stop-color="#2a6f83"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#83ebca"/>
+      <stop offset="1" stop-color="#88afff"/>
+    </linearGradient>
+    <filter id="shadow" x="-30%" y="-30%" width="160%" height="160%">
+      <feDropShadow dx="0" dy="12" stdDeviation="16" flood-color="#08172f" flood-opacity=".28"/>
+    </filter>
+  </defs>
+  <rect width="920" height="330" rx="28" fill="url(#bg)"/>
+  <circle cx="820" cy="45" r="120" fill="none" stroke="#b8d4ff" stroke-opacity=".12"/>
+  <circle cx="820" cy="45" r="82" fill="none" stroke="#b8d4ff" stroke-opacity=".12" stroke-dasharray="7 9"/>
+  <text x="46" y="58" fill="#a9c1e4" font-size="13" font-family="Microsoft YaHei, Noto Sans SC, sans-serif" letter-spacing="2">AUTO CHAOXING · LOCAL CONTROL CENTER</text>
+  <text x="46" y="98" fill="#fff" font-size="28" font-weight="700" font-family="Microsoft YaHei, Noto Sans SC, sans-serif">发现、整理、确认，都在一个本地控制台</text>
+  <g filter="url(#shadow)" font-family="Microsoft YaHei, Noto Sans SC, sans-serif">
+    <g>
+      <rect x="46" y="132" width="252" height="150" rx="20" fill="#fff" fill-opacity=".98"/>
+      <rect x="68" y="154" width="42" height="42" rx="12" fill="#e8efff"/>
+      <text x="80" y="182" fill="#315ee7" font-size="22">↻</text>
+      <text x="126" y="177" fill="#172b4d" font-size="17" font-weight="700">自动发现</text>
+      <text x="68" y="218" fill="#61728c" font-size="13">签到、作业和小测进入队列后</text>
+      <text x="68" y="241" fill="#61728c" font-size="13">弹窗提醒，并记录为本地任务。</text>
+      <rect x="68" y="257" width="82" height="5" rx="2.5" fill="url(#accent)"/>
+    </g>
+    <g>
+      <rect x="322" y="132" width="252" height="150" rx="20" fill="#fff" fill-opacity=".98"/>
+      <rect x="344" y="154" width="42" height="42" rx="12" fill="#def8ed"/>
+      <text x="356" y="182" fill="#078e82" font-size="22">◎</text>
+      <text x="402" y="177" fill="#172b4d" font-size="17" font-weight="700">人工安全确认</text>
+      <text x="344" y="218" fill="#61728c" font-size="13">检测到滑块时打开固定窗口</text>
+      <text x="344" y="241" fill="#61728c" font-size="13">由本人完成，再同步签到结果。</text>
+      <rect x="344" y="257" width="82" height="5" rx="2.5" fill="#75d7b8"/>
+    </g>
+    <g>
+      <rect x="598" y="132" width="276" height="150" rx="20" fill="#fff" fill-opacity=".98"/>
+      <rect x="620" y="154" width="42" height="42" rx="12" fill="#fff3dc"/>
+      <text x="632" y="182" fill="#b97814" font-size="21">▣</text>
+      <text x="678" y="177" fill="#172b4d" font-size="17" font-weight="700">本地优先</text>
+      <text x="620" y="218" fill="#61728c" font-size="13">账号、日志、答案和数据库留在本机；</text>
+      <text x="620" y="241" fill="#61728c" font-size="13">服务只监听 127.0.0.1。</text>
+      <rect x="620" y="257" width="82" height="5" rx="2.5" fill="#f2bd62"/>
+    </g>
+  </g>
+</svg>

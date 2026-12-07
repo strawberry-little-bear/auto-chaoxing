@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="330" viewBox="0 0 920 330" role="img" aria-labelledby="title desc">
+  <title id="title">签到安全校验分流</title>
+  <desc id="desc">滑块签到进入固定尺寸 Edge 窗口，人脸签到必须使用手机学习通完成。</desc>
+  <defs>
+    <linearGradient id="head" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#172b4d"/>
+      <stop offset="1" stop-color="#294f7d"/>
+    </linearGradient>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="160%">
+      <feDropShadow dx="0" dy="9" stdDeviation="13" flood-color="#142743" flood-opacity=".16"/>
+    </filter>
+  </defs>
+  <rect width="920" height="330" rx="28" fill="#eef3fb"/>
+  <rect x="36" y="28" width="848" height="76" rx="18" fill="url(#head)"/>
+  <text x="62" y="60" fill="#9fbde8" font-size="12" font-weight="700" font-family="Microsoft YaHei, Noto Sans SC, sans-serif" letter-spacing="2">SIGN-IN SECURITY FLOW</text>
+  <text x="62" y="88" fill="#fff" font-size="23" font-weight="700" font-family="Microsoft YaHei, Noto Sans SC, sans-serif">需要人工校验时，按平台能力安全分流</text>
+
+  <g filter="url(#shadow)" font-family="Microsoft YaHei, Noto Sans SC, sans-serif">
+    <rect x="36" y="126" width="210" height="166" rx="18" fill="#fff"/>
+    <rect x="58" y="148" width="44" height="44" rx="12" fill="#e8efff"/>
+    <text x="70" y="177" fill="#315ee7" font-size="21">◎</text>
+    <text x="116" y="177" fill="#172b4d" font-size="16" font-weight="700">检测安全标记</text>
+    <text x="58" y="218" fill="#61728c" font-size="12">读取活动类型、位置、滑块</text>
+    <text x="58" y="241" fill="#61728c" font-size="12">和客户端人脸要求。</text>
+    <rect x="58" y="260" width="72" height="5" rx="2.5" fill="#315ee7"/>
+
+    <path d="M262 209 C290 209 292 209 318 209" fill="none" stroke="#94a7c2" stroke-width="3" stroke-linecap="round"/>
+    <path d="M310 201 L320 209 L310 217" fill="none" stroke="#94a7c2" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+
+    <rect x="330" y="126" width="252" height="166" rx="18" fill="#fff"/>
+    <rect x="352" y="148" width="44" height="44" rx="12" fill="#def8ed"/>
+    <text x="365" y="177" fill="#078e82" font-size="20">↗</text>
+    <text x="410" y="177" fill="#172b4d" font-size="16" font-weight="700">滑块 / 位置签到</text>
+    <text x="352" y="218" fill="#61728c" font-size="12">自动注入控制台保存的位置，</text>
+    <text x="352" y="241" fill="#61728c" font-size="12">打开固定尺寸窗口等待本人拖动。</text>
+    <rect x="352" y="260" width="72" height="5" rx="2.5" fill="#29b89c"/>
+
+    <path d="M598 209 C626 209 628 209 654 209" fill="none" stroke="#94a7c2" stroke-width="3" stroke-linecap="round"/>
+    <path d="M646 201 L656 209 L646 217" fill="none" stroke="#94a7c2" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+
+    <rect x="666" y="126" width="218" height="166" rx="18" fill="#fff"/>
+    <rect x="688" y="148" width="44" height="44" rx="12" fill="#fff1d9"/>
+    <text x="701" y="177" fill="#b97814" font-size="20">☺</text>
+    <text x="746" y="177" fill="#172b4d" font-size="16" font-weight="700">人脸签到</text>
+    <text x="688" y="218" fill="#61728c" font-size="12">需要学习通客户端人脸桥，</text>
+    <text x="688" y="241" fill="#61728c" font-size="12">提示使用手机学习通本人完成。</text>
+    <rect x="688" y="260" width="72" height="5" rx="2.5" fill="#e8a93f"/>
+  </g>
+</svg>

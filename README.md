@@ -16,7 +16,7 @@
 </p>
 
 <p>
-  <a href="#-60-秒启动">马上启动</a> ·
+  <a href="#-windows-一键启动">马上启动</a> ·
   <a href="#-你能用它做什么">功能概览</a> ·
   <a href="#-ai-配置">配置 AI</a> ·
   <a href="#-开发与贡献">参与改进</a>
@@ -31,6 +31,10 @@
 > **适合谁？** 想在自己的电脑上集中管理学习通课程、签到提醒、作业清单和课堂小测的人。账号、日志和草稿都保存在本机，打开浏览器就能看到完整状态。
 
 > **设计思路**：保留学习通红色星标的识别感，加入一条代表自动监控的蓝绿色轨迹，形成 Auto Chaoxing 的专属图标。它是仓库内的品牌变体，不替代学习通官方应用图标。
+
+<p align="center">
+  <img src="docs/feature-overview.svg" alt="Auto Chaoxing 自动发现、人工安全确认和本地隐私功能总览" width="920">
+</p>
 
 ## ✨ 你能用它做什么
 
@@ -68,11 +72,33 @@ Auto Chaoxing 按“发现 → 提醒 → 整理 → 确认 → 提交”的顺�
 4. 打开课堂小测，逐题查看题目，手动填写或生成 AI 草稿。
 5. 根据偏好保存草稿、手动确认提交，或开启自动提交。
 
-## 🚀 60 秒启动
+## 🚀 Windows 一键启动
 
-### Windows：双击启动
+<p align="center">
+  <img src="docs/startup-flow.svg" alt="start.bat 自动检测 Python、安装环境、检查依赖并启动服务" width="920">
+</p>
 
-直接双击仓库里的 [`start.bat`](start.bat)。首次运行会自动创建虚拟环境、安装依赖并打开控制台。
+不需要提前配置 Python。直接双击仓库里的 [`start.bat`](start.bat) 即可。脚本会自动准备运行环境，然后启动本地控制台。
+
+### `start.bat` 会自动做什么
+
+| 步骤 | 自动处理 |
+| --- | --- |
+| **检测 Python** | 依次检查 `py -3`、`python` 和常见本地安装路径，要求 Python 3.10 或更高版本。 |
+| **安装 Python** | 没有兼容版本时，优先使用 Windows 自带的 `winget` 安装 Python 3.12。 |
+| **备用安装** | `winget` 不可用或安装失败时，从 Python 官网下载 3.12.10 并静默安装，同时配置 PATH 和启动器。 |
+| **创建环境** | 自动创建 `.venv`；已有环境版本过旧时自动清理并重建。 |
+| **检查依赖** | 验证 FastAPI、HTTP 客户端、数据库、AI 和 WebSocket 等模块；缺失时自动运行 `pip install -r requirements.txt`。 |
+| **启动服务** | 打开 `http://127.0.0.1:8765` 并启动本地 FastAPI 服务。 |
+
+首次运行可能需要几分钟，并需要联网下载 Python 和项目依赖。如果 Windows 弹出安装或权限确认，请允许继续。启动期间不要关闭命令提示符窗口，关闭窗口会停止服务。
+
+### 首次运行的前提
+
+- Windows 10 或 Windows 11。
+- Microsoft Edge，用于打开固定尺寸的签到验证窗口。
+- 第一次安装 Python 或依赖时需要网络连接。
+- 如果系统提示 Python 安装失败，可按窗口中的提示手动安装 Python 3.12，并勾选 **Add python.exe to PATH**，然后重新双击 `start.bat`。
 
 ### 手动启动
 
@@ -181,7 +207,13 @@ $env:ANTHROPIC_API_KEY = "你的 Anthropic Key"
 | 签到码签到 | 在控制台填写老师公布的签到码 |
 | 手势签到 | 在控制台确认后处理，避免后台误触发验证 |
 
+<p align="center">
+  <img src="docs/sign-verification.svg" alt="滑块和位置签到进入固定 Edge 窗口，人脸签到转交手机学习通" width="920">
+</p>
+
 “二维码＋位置”“签到码＋位置”“手势＋位置”会在对应流程中附加位置参数。
+
+检测到滑块或安全校验时，程序会打开固定尺寸的独立 Edge 窗口，自动带入设置页保存的地址和经纬度，再由本人完成滑块。检测到学习通客户端人脸校验时，普通网页无法提供人脸桥，界面会明确提示使用手机学习通 App 完成。
 
 ## 📁 项目结构
 
@@ -193,6 +225,7 @@ auto-chaoxing/
 │   ├── chaoxing.py      学习通接口适配与题目提交
 │   ├── answer_assist.py 可配置 AI 答案草稿
 │   ├── database.py      SQLite 存储与设置
+│   ├── mobile_window.py 固定尺寸签到窗口与位置注入
 │   ├── vault.py         本地凭据加密
 │   └── schemas.py       请求数据校验
 ├── static/              控制台页面
