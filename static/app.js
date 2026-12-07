@@ -7,6 +7,54 @@ const state = { status: {}, account: {}, settings: {}, courses: [], activities: 
 const titles = { overview: '学习总览', courses: '我的课程', signs: '签到记录', homework: '作业管理', quizzes: '课堂练习', settings: '偏好设置', logs: '运行日志' };
 const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
+function manualVerificationRequired(detail = {}) {
+  const message = String(detail.message || '');
+  return Boolean(detail.requires_captcha || detail.requires_face || detail.blocks_automation)
+    || ['环境异常', '重新进入签到页', '滑块', '验证码', '人脸验证', '安全验证'].some((keyword) => message.includes(keyword));
+}
+
+function faceVerificationRequired(detail = {}) {
+  return Boolean(detail.requires_face)
+    || String(detail.message || '').includes('人脸');
+}
+
+function officialSignUrl(activity) {
+  const query = new URLSearchParams({
+    courseId: activity.course_id,
+    classId: activity.class_id,
+    activePrimaryId: activity.active_id,
+    general: '1',
+    sys: '1',
+    ls: '1',
+    appType: '15',
+    ut: 's',
+  });
+  return `https://mobilelearn.chaoxing.com/newsign/preSign?${query.toString()}`;
+}
+
+function manualVerificationUrl(activity) {
+  return `https://passport2.chaoxing.com/mlogin?fid=&t=mobile&refer=${encodeURIComponent(officialSignUrl(activity))}`;
+}
+
+async function openManualSignWindow(activeId, trigger) {
+  const original = trigger?.innerHTML;
+  if (trigger) {
+    trigger.disabled = true;
+    trigger.textContent = '正在打开…';
+  }
+  try {
+    await api(`/activities/${activeId}/open-mobile-window`, { method: 'POST' });
+    toast('已打开固定尺寸的学习通签到窗口');
+  } catch (error) {
+    toast(error.message, true);
+  } finally {
+    if (trigger) {
+      trigger.disabled = false;
+      trigger.innerHTML = original;
+    }
+  }
+}
+
 async function api(path, options = {}) {
   const response = await fetch('/api' + path, { ...options, headers: { 'Content-Type': 'application/json', ...(options.headers || {}) } });
   const data = await response.json().catch(() => ({}));
@@ -192,9 +240,22 @@ function renderSigns() {
     const detail = JSON.parse(item.detail || '{}');
     const needsParameters = [2, 5].includes(Number(detail.other_id));
     const needsGestureReview = Number(detail.other_id) === 3;
-    const action = item.status !== 'success'
+    const needsFaceVerification = faceVerificationRequired(detail);
+    const needsManualVerification = manualVerificationRequired(detail);
+    const primaryAction = item.status !== 'success'
       ? `<button class="btn btn-light" data-sign="${escapeHtml(item.active_id)}">${needsParameters ? '填写签到参数' : needsGestureReview ? '提交手势签到' : item.status === 'failed' ? '重试签到' : '立即签到'}</button>`
-      : '<span class="table-sub">无需操作</span>';
+      : '';
+    const manualAction = needsFaceVerification
+      ? '<span class="btn btn-light" aria-disabled="true">需用手机学习通</span>'
+      : needsManualVerification
+      ? `<button class="btn btn-accent manual-sign-link" type="button" data-manual-verify="${escapeHtml(item.active_id)}" title="打开固定尺寸的独立 Edge 签到窗口">人工验证 ↗</button>`
+      : '';
+    const checkAction = needsManualVerification
+      ? `<button class="btn btn-light" data-check-sign="${escapeHtml(item.active_id)}">检查结果</button>`
+      : '';
+    const action = item.status === 'success'
+      ? '<span class="table-sub">无需操作</span>'
+      : `<div class="table-actions">${primaryAction}${manualAction}${checkAction}</div>`;
     return `<tr><td><div class="table-title">${escapeHtml(item.title)}</div><div class="table-sub">${formatTime(item.created_at)}</div></td><td>${escapeHtml(item.course_id)}</td><td>${escapeHtml(item.kind)}</td><td><span class="status-badge ${item.status}">${labels[item.status] || item.status}</span>${detail.message ? `<div class="table-sub">${escapeHtml(detail.message)}</div>` : ''}</td><td>${action}</td></tr>`;
   }).join('');
   $('#sign-empty').style.display = items.length ? 'none' : 'block';
@@ -338,6 +399,9 @@ function openSignModal(activity) {
   form.latitude.value = savedLat >= 0 ? state.settings.latitude : (detected.latitude ?? detected.lat ?? '');
   form.longitude.value = savedLon >= 0 ? state.settings.longitude : (detected.longitude ?? detected.lng ?? detected.lon ?? '');
   form.address.value = state.settings.address || detected.address || detected.location || detected.locationName || '';
+  $('#sign-manual-link').href = manualVerificationUrl(activity);
+  $('#sign-manual-link').dataset.manualVerify = activity.active_id;
+  $('#sign-manual-link').hidden = !manualVerificationRequired(detail) || faceVerificationRequired(detail);
   stopQrCamera();
   $('#sign-qr-status').textContent = '优先使用摄像头直接扫码；视频只在本机处理，不会上传或保存。';
   $('#sign-qr-status').classList.remove('warning');
@@ -350,13 +414,35 @@ function openSignModal(activity) {
     5: detail.requires_location ? '签到码＋位置：请输入老师公布的签到码，并确认位置坐标。' : '签到码签到：请输入老师公布的签到码；如果同时限制位置，请勾选“同时使用位置”。',
   };
   $('#sign-help').textContent = help[otherId] || '请确认当前签到信息后提交。';
+  if (faceVerificationRequired(detail)) {
+    $('#sign-help').textContent = '本次签到要求学习通客户端人脸校验，网页无法完成。请使用手机学习通 App 打开该签到。';
+  }
   openModal('sign-modal');
 }
 
 $('#sign-table').addEventListener('click', (event) => {
+  const manualLink = event.target.closest('.manual-sign-link');
+  if (manualLink) {
+    event.preventDefault();
+    openManualSignWindow(manualLink.dataset.manualVerify, manualLink);
+    return;
+  }
+  const checkButton = event.target.closest('[data-check-sign]');
+  if (checkButton) {
+    checkButton.disabled = true;
+    api(`/activities/${checkButton.dataset.checkSign}/check-sign-status`, { method: 'POST' })
+      .then(async (result) => { toast(result.message); await loadActivities(); await refresh(true); })
+      .catch((error) => toast(error.message, true))
+      .finally(() => { checkButton.disabled = false; });
+    return;
+  }
   const button = event.target.closest('[data-sign]'); if (!button) return;
   const activity = state.activities.find((item) => item.active_id === button.dataset.sign);
   if (activity) openSignModal(activity);
+});
+$('#sign-manual-link').addEventListener('click', (event) => {
+  event.preventDefault();
+  openManualSignWindow(event.currentTarget.dataset.manualVerify, event.currentTarget);
 });
 function parseQrText(value) {
   let raw = String(value || '').trim();
@@ -523,7 +609,13 @@ $('#sign-form').addEventListener('submit', async (event) => {
       }),
     });
     toast(result.message); closeModal('sign-modal'); await loadActivities(); await refresh(true);
-  } catch (error) { toast(error.message, true); }
+  } catch (error) {
+    if (manualVerificationRequired({ message: error.message })) {
+      $('#sign-manual-link').hidden = false;
+      $('#sign-help').textContent = '学习通要求人工完成安全验证。请点击“人工验证”，首次使用先登录学习通，登录后在官方页面拖动滑块并完成位置签到。';
+    }
+    toast(error.message, true);
+  }
   finally { button.disabled = false; }
 });
 

@@ -358,6 +358,35 @@ class ChaoxingClient:
         data = payload.get("data") if isinstance(payload, dict) else None
         return data if isinstance(data, dict) else {}
 
+    def manual_sign_status(self, activity: dict) -> str:
+        """Read the official sign page without submitting another sign request."""
+        self.ensure_login()
+        response = self._request(
+            "GET",
+            "https://mobilelearn.chaoxing.com/newsign/preSign",
+            params={
+                "courseId": activity.get("course_id", ""),
+                "classId": activity.get("class_id", ""),
+                "activePrimaryId": activity["active_id"],
+                "general": "1",
+                "sys": "1",
+                "ls": "1",
+                "appType": "15",
+                "ut": "s",
+            },
+        )
+        soup = BeautifulSoup(text(response), "html.parser")
+        for node in soup(["script", "style"]):
+            node.decompose()
+        visible = soup.get_text(" ", strip=True)
+        status_node = soup.select_one("#statuscontent")
+        address_node = soup.select_one("#address")
+        if "签到成功" in visible or (status_node and address_node):
+            return "success"
+        if "已过教师设置的截止时间" in visible:
+            return "expired"
+        return "unknown"
+
     def gesture_token(self, active_id: str) -> str:
         self.ensure_login()
         response = self._request(
@@ -474,6 +503,9 @@ class ChaoxingClient:
                     "end_time": metadata.get("endTime") or item.get("endTime") or "",
                     "requires_location": requires_location,
                     "location": location,
+                    "requires_captcha": _flag(metadata.get("ifNeedVCode")) or _flag(metadata.get("showVCode")),
+                    "requires_face": _flag(metadata.get("openCheckFaceFlag")),
+                    "blocks_automation": _flag(metadata.get("openPreventCheatFlag")),
                     "extContent": metadata.get("extContent") or metadata.get("ext") or item.get("extContent") or item.get("ext") or "",
                     "sign_mode": "quiz" if kind == "课堂小测" else "practice" if kind == "随堂练习" else ("qr" if other_id == 2 else "code" if other_id == 5 else "location" if other_id == 4 else "gesture" if other_id == 3 else "normal"),
                 },

@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>学习通移动端签到</title>
+  <style>
+    :root{color-scheme:light;--ink:#172b4d;--line:#dbe3ee;--blue:#315ee7}
+    *{box-sizing:border-box}body{margin:0;min-height:100vh;background:#eef2f8;color:var(--ink);font-family:"Microsoft YaHei","Noto Sans SC",sans-serif}
+    .shell{min-height:100vh;display:flex;flex-direction:column;align-items:center;padding:18px}
+    .head{width:min(430px,100%);display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
+    .head strong{font-size:15px}.head small{display:block;color:#73829a;font-size:10px;margin-top:2px}
+    .phone{width:min(430px,100%);height:calc(100vh - 78px);min-height:620px;background:#fff;border:1px solid var(--line);border-radius:18px;overflow:hidden;box-shadow:0 18px 55px #18345d24}
+    iframe{display:block;width:100%;height:100%;border:0;background:#fff}
+    .fallback{width:min(430px,100%);padding:12px;border-radius:10px;background:#fff1f1;color:#a63b3b;font-size:12px;margin-bottom:10px}
+    .fallback[hidden]{display:none}
+  </style>
+</head>
+<body>
+  <main class="shell">
+    <header class="head">
+      <div><strong>学习通移动端签到</strong><small>旧的嵌入窗口已停用，正在切换到独立 Edge 窗口</small></div>
+    </header>
+    <div class="fallback" id="fallback" hidden>没有找到有效的签到活动，请返回控制台重新点击“人工验证”。</div>
+    <section class="phone" style="display:grid;place-items:center;padding:28px">
+      <div style="text-align:center;max-width:320px">
+        <h2 style="margin:0 0 10px;font-size:20px" id="title">正在打开签到窗口</h2>
+        <p style="margin:0 0 18px;color:#73829a;font-size:13px;line-height:1.8" id="copy">
+          新窗口使用 Edge 的现有登录状态，不会再在这里循环刷新。
+        </p>
+        <button type="button" class="btn" id="open-again" style="display:none">重新打开签到窗口</button>
+      </div>
+    </section>
+  </main>
+  <script>
+    const fallback = document.querySelector('#fallback');
+    const title = document.querySelector('#title');
+    const copy = document.querySelector('#copy');
+    const openAgain = document.querySelector('#open-again');
+    let activeId = '';
+    try {
+      const candidate = new URL(new URLSearchParams(location.search).get('url') || '');
+      let signUrl = candidate;
+      if (candidate.hostname === 'passport2.chaoxing.com') {
+        const refer = candidate.searchParams.get('refer');
+        if (refer) signUrl = new URL(refer);
+      }
+      if (signUrl.protocol === 'https:' && signUrl.hostname === 'mobilelearn.chaoxing.com') {
+        activeId = signUrl.searchParams.get('activePrimaryId') || '';
+      }
+    } catch {}
+
+    async function launchWindow() {
+      if (!activeId || !/^\d+$/.test(activeId)) {
+        fallback.hidden = false;
+        title.textContent = '无法识别签到活动';
+        return;
+      }
+      openAgain.disabled = true;
+      try {
+        await fetch(`/api/activities/${encodeURIComponent(activeId)}/open-mobile-window`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+        }).then(async (response) => {
+          const data = await response.json().catch(() => ({}));
+          if (!response.ok) throw new Error(data.detail || '打开失败');
+          return data;
+        });
+        title.textContent = '签到窗口已打开';
+        copy.textContent = '请切换到固定尺寸的 Edge 签到窗口完成后续操作。此页面不会自动刷新。';
+      } catch (error) {
+        title.textContent = '签到窗口打开失败';
+        copy.textContent = error.message || '请返回控制台重新点击“人工验证”。';
+        openAgain.style.display = 'inline-flex';
+      } finally {
+        openAgain.disabled = false;
+      }
+    }
+
+    openAgain.addEventListener('click', launchWindow);
+    launchWindow();
+  </script>
+</body>
+</html>

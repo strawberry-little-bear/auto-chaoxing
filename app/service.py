@@ -11,6 +11,7 @@ from fastapi import HTTPException
 
 from .chaoxing import ChaoxingClient, ChaoxingError, parse_qr_payload
 from .database import db, get_settings, log, set_settings
+from .mobile_window import MobileWindowError, open_mobile_sign_window
 from .vault import load_credentials
 
 DEFAULT_SETTINGS = {
@@ -230,13 +231,22 @@ class AutomationService:
                     elif detail.get("other_id") == 5:
                         sign_code = str(detail.get("sign_code") or "").strip()
                         auto_params = {"sign_code": sign_code} if sign_code else None
+                    requires_human_verification = bool(
+                        detail.get("requires_captcha")
+                        or detail.get("requires_face")
+                        or detail.get("blocks_automation")
+                    )
                     can_auto_sign = (
                         settings["auto_sign"]
                         and not settings["require_sign_approval"]
+                        and not requires_human_verification
                         and auto_params is not None
                         and detail.get("other_id") in (0, 2, 4, 5)
                     )
-                    if can_auto_sign:
+                    if requires_human_verification:
+                        self._set_activity_status(activity["active_id"], "failed", "需要人工完成安全验证")
+                        log("WARNING", f"{activity['title']}：需要人工完成安全验证，已暂停自动提交")
+                    elif can_auto_sign:
                         try:
                             message = self.client.sign(
                                 activity,
@@ -357,6 +367,62 @@ class AutomationService:
         except ChaoxingError as exc:
             self._set_activity_status(active_id, "failed", str(exc))
             raise HTTPException(400, str(exc)) from exc
+
+    def check_manual_sign_status(self, active_id: str) -> dict:
+        with db() as conn:
+            row = conn.execute("SELECT * FROM activities WHERE active_id=?", (active_id,)).fetchone()
+        if not row:
+            raise HTTPException(404, "签到活动不存在")
+        activity = dict(row)
+        activity["detail"] = json.loads(activity["detail"] or "{}")
+        try:
+            platform_status = self.client.manual_sign_status(activity)
+        except ChaoxingError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        if platform_status == "success":
+            message = "学习通显示签到成功"
+            self._set_activity_status(active_id, "success", message)
+            log("INFO", f"人工签到 {activity['title']}：{message}")
+            return {"status": "success", "message": message}
+        if platform_status == "expired":
+            message = "学习通显示已过截止时间，未检测到签到成功"
+            self._set_activity_status(active_id, "failed", message)
+            return {"status": "expired", "message": message}
+        return {"status": "unknown", "message": "学习通尚未显示最终签到结果，请稍后再检查"}
+
+    def open_manual_window(self, active_id: str) -> dict:
+        with db() as conn:
+            row = conn.execute(
+                "SELECT active_id, course_id, class_id, title, detail FROM activities WHERE active_id=?",
+                (active_id,),
+            ).fetchone()
+        if not row:
+            raise HTTPException(404, "签到活动不存在")
+        activity = dict(row)
+        detail = json.loads(activity.get("detail") or "{}")
+        if detail.get("requires_face"):
+            raise HTTPException(409, "本次签到要求学习通客户端人脸校验，请使用手机学习通 App 打开并完成")
+        self.client.ensure_login()
+        settings = get_settings()
+        location = {
+            "latitude": settings.get("latitude", "-1"),
+            "longitude": settings.get("longitude", "-1"),
+            "address": settings.get("address", ""),
+        }
+        other_id = detail.get("other_id")
+        try:
+            result = open_mobile_sign_window(
+                activity["course_id"],
+                activity["class_id"],
+                activity["active_id"],
+                cookies=list(self.client.client.cookies.jar),
+                location=location,
+                auto_submit=str(other_id) == "4",
+            )
+        except (OSError, MobileWindowError) as exc:
+            raise HTTPException(500, f"无法打开固定尺寸签到窗口：{exc}") from exc
+        log("INFO", f"已打开人工验证窗口：{activity['title']}")
+        return result
 
     def sync_homework_detail(self, homework_id: int, load_all: bool = True) -> dict:
         with db() as conn:

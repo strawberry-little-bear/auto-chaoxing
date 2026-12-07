@@ -8,3 +8,4 @@ pycryptodome>=3.20,<5
 apscheduler>=3.10,<4
 beautifulsoup4>=4.12,<5
 anthropic>=0.70,<2
+websockets>=13,<18

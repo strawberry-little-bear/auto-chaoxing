@@ -110,6 +110,16 @@ def sign(active_id: str, payload: SignIn):
     )}
 
 
+@app.post("/api/activities/{active_id}/check-sign-status")
+def check_sign_status(active_id: str):
+    return service.check_manual_sign_status(active_id)
+
+
+@app.post("/api/activities/{active_id}/open-mobile-window")
+def open_mobile_window(active_id: str):
+    return service.open_manual_window(active_id)
+
+
 @app.get("/api/homework")
 def homework():
     with db() as conn:

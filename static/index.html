@@ -173,13 +173,13 @@
         </div>
       </div>
       <p class="modal-copy" id="sign-help"></p>
-      <div class="modal-actions"><button type="button" class="btn btn-light" data-close="sign-modal">取消</button><button class="btn btn-primary" type="submit">确认签到</button></div>
+      <div class="modal-actions"><button type="button" class="btn btn-light" data-close="sign-modal">取消</button><a class="btn btn-accent" id="sign-manual-link" href="https://passport2.chaoxing.com/login" target="_blank" rel="noopener" hidden>人工验证 ↗</a><button class="btn btn-primary" type="submit">确认签到</button></div>
     </form>
   </dialog>
   <dialog id="confirm-modal" class="modal modal-small"><div class="modal-head"><h2 id="confirm-title">确认操作</h2></div><p id="confirm-copy" class="modal-copy"></p><div class="modal-actions"><button class="btn btn-light" id="confirm-cancel">取消</button><button class="btn btn-primary" id="confirm-ok">确认</button></div></dialog>
   <dialog id="notification-modal" class="modal modal-small" aria-labelledby="notification-title"><div class="modal-head"><div><p class="date-line">新内容提醒</p><h2 id="notification-title">有新的学习事项</h2></div><button type="button" class="close-btn" id="notification-close" aria-label="关闭">×</button></div><p class="modal-copy" id="notification-count"></p><ul class="notification-list" id="notification-list" aria-live="polite"></ul><div class="modal-actions"><button type="button" class="btn btn-primary" id="notification-ok">知道了</button></div></dialog>
   <div id="toast" class="toast" role="status"></div>
   <script src="/static/vendor/jsQR.js"></script>
-  <script src="/static/app.js?v=20261206-homework-submit-v2"></script>
+  <script src="/static/app.js?v=20261207-face-app-only"></script>
 </body>
 </html>
