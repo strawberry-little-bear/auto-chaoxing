@@ -241,28 +241,19 @@ def test_sign_submits_qr_code_or_gesture_together_with_location(monkeypatch, oth
 
     def handler(request):
         if other_id == 3:
-            if request.url.path.endswith("newsign/preSign") and request.url.host == "mobilelearn.chaoxing.com":
-                raise AssertionError("gesture flow must use the data-xxt pre-sign endpoint")
             if request.url.path.endswith("newsign/preSign"):
-                assert request.method == "POST"
-                assert request.url.params["activePrimaryId"] == "123"
-                assert b"ext=ext-token" in request.content
+                assert request.url.host == "mobilelearn.chaoxing.com"
+                assert request.method == "GET"
                 gesture_steps.append("preSign")
                 return httpx.Response(200, text="")
             if request.url.path.endswith("pptSign/analysis"):
                 gesture_steps.append("analysis")
                 return httpx.Response(200, text="code='+'abc123'")
-        if request.url.path.endswith("/widget/weixin/sign/stuSignController/preSign"):
-            if other_id == 3:
-                gesture_steps.append("token")
-            assert request.url.params["activeId"] == "123"
-            assert request.url.params["puid"] == "1"
-            return httpx.Response(200, text='<input id="signCode" value="platform-token">')
         if request.url.path.endswith("checkSignCode"):
             if other_id == 3:
                 gesture_steps.append("check")
             checks.append(dict(request.url.params))
-            return httpx.Response(200, json={"result": "1" if other_id == 3 else 1})
+            return httpx.Response(200, json={"result": 1})
         if request.url.path.endswith("stuSignajax"):
             if other_id == 3:
                 gesture_steps.append("submit")
@@ -289,7 +280,7 @@ def test_sign_submits_qr_code_or_gesture_together_with_location(monkeypatch, oth
     }
     result = client.sign(
         activity,
-        sign_code="123456" if other_id == 5 else "",
+        sign_code="12369" if other_id == 3 else "123456" if other_id == 5 else "",
         enc="https://example.com/sign?activeId=123&enc=qr-enc" if other_id == 2 else "",
         latitude=32.06143,
         longitude=118.786007,
@@ -309,33 +300,30 @@ def test_sign_submits_qr_code_or_gesture_together_with_location(monkeypatch, oth
         assert checks == [{"signCode": "123456", "activeId": "123"}]
     else:
         assert method == "POST"
-        assert params["signCode"] == "platform-token"
+        assert params["signCode"] == "12369"
         assert params["courseId"] == "course-1"
         assert len(params["deviceCode"]) == 32
-        assert checks == [{"signCode": "platform-token", "activeId": "123"}]
-        assert gesture_steps == ["preSign", "analysis", "token", "check", "submit"]
+        assert checks == [{"signCode": "12369", "activeId": "123"}]
+        assert gesture_steps == ["preSign", "analysis", "check", "submit"]
         assert json.loads(params["locationResult"])["latitude"] == 32.06143
         assert "code" not in params
         assert "enc" not in params
 
 
-def test_gesture_sign_without_location_uses_platform_token_and_post(monkeypatch):
+def test_gesture_sign_without_location_posts_entered_code(monkeypatch):
     submitted = []
     checked = []
     steps = []
 
     def handler(request):
         if request.url.path.endswith("newsign/preSign"):
-            assert request.url.host == "data-xxt.aichaoxing.com"
-            assert request.method == "POST"
+            assert request.url.host == "mobilelearn.chaoxing.com"
+            assert request.method == "GET"
             steps.append("preSign")
             return httpx.Response(200, text="")
         if request.url.path.endswith("pptSign/analysis"):
             steps.append("analysis")
             return httpx.Response(200, text="code='+'abc123'")
-        if request.url.path.endswith("/widget/weixin/sign/stuSignController/preSign"):
-            steps.append("token")
-            return httpx.Response(200, text='<input id="signCode" value="platform-token">')
         if request.url.path.endswith("checkSignCode"):
             steps.append("check")
             checked.append(dict(request.url.params))
@@ -357,22 +345,20 @@ def test_gesture_sign_without_location_uses_platform_token_and_post(monkeypatch)
     client.uid = "1"
     client.client.close()
     client.client = httpx.Client(transport=httpx.MockTransport(handler))
-    assert client.sign({"active_id": "123", "detail": {"other_id": 3}}) == "签到成功"
-    assert checked == [{"signCode": "platform-token", "activeId": "123"}]
-    assert steps == ["preSign", "analysis", "token", "check", "submit"]
+    assert client.sign({"active_id": "123", "detail": {"other_id": 3}}, sign_code="12369") == "签到成功"
+    assert checked == [{"signCode": "12369", "activeId": "123"}]
+    assert steps == ["preSign", "analysis", "check", "submit"]
     assert submitted[0]["method"] == "POST"
-    assert submitted[0]["params"]["signCode"] == "platform-token"
+    assert submitted[0]["params"]["signCode"] == "12369"
     assert "location" not in submitted[0]["params"]
 
 
-def test_gesture_sign_stops_when_platform_token_is_missing(monkeypatch):
+def test_gesture_sign_requires_entered_code(monkeypatch):
     submitted = []
 
     def handler(request):
         if request.url.path.endswith("pptSign/analysis"):
             return httpx.Response(200, text="code='+'abc123'")
-        if request.url.path.endswith("/widget/weixin/sign/stuSignController/preSign"):
-            return httpx.Response(200, text='<input id="signCode" value="">')
         if request.url.path.endswith("stuSignajax"):
             submitted.append(request)
             return httpx.Response(200, text="success")
@@ -383,7 +369,7 @@ def test_gesture_sign_stops_when_platform_token_is_missing(monkeypatch):
     client.uid = "1"
     client.client.close()
     client.client = httpx.Client(transport=httpx.MockTransport(handler))
-    with pytest.raises(ChaoxingError, match="未获取到平台手势令牌"):
+    with pytest.raises(ChaoxingError, match="手势轨迹编码"):
         client.sign({"active_id": "123", "detail": {"other_id": 3}})
     assert submitted == []
 
@@ -415,8 +401,6 @@ def test_gesture_sign_stops_when_platform_check_fails(monkeypatch):
     def handler(request):
         if request.url.path.endswith("pptSign/analysis"):
             return httpx.Response(200, text="code='+'abc123'")
-        if request.url.path.endswith("/widget/weixin/sign/stuSignController/preSign"):
-            return httpx.Response(200, text='<input id="signCode" value="platform-token">')
         if request.url.path.endswith("checkSignCode"):
             return httpx.Response(200, json={
                 "result": 0,
@@ -433,7 +417,7 @@ def test_gesture_sign_stops_when_platform_check_fails(monkeypatch):
     client.client.close()
     client.client = httpx.Client(transport=httpx.MockTransport(handler))
     with pytest.raises(ChaoxingError, match="还剩2次签到机会"):
-        client.sign({"active_id": "123", "detail": {"other_id": 3}})
+        client.sign({"active_id": "123", "detail": {"other_id": 3}}, sign_code="12369")
     assert submitted == []
 
 

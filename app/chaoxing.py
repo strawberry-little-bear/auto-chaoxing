@@ -760,6 +760,7 @@ class ChaoxingClient:
         platform_url = url
         questions: list[str] = []
         question_items: list[dict] = []
+        kind = "随堂练习" if str(quiz.get("kind") or "") == "随堂练习" else ""
         if active_id and str(quiz.get("quiz_id", "")).startswith("activity:"):
             response = self._request(
                 "GET",
@@ -822,11 +823,13 @@ class ChaoxingClient:
             if not questions:
                 lines = [line.strip() for line in page_text.splitlines() if line.strip()]
                 questions = lines[:100]
+            if not kind:
+                kind = "随堂练习" if soup.select_one(".top-box") else "课堂小测"
         return {
             "text": page_text[:20000],
             "questions": questions[:100],
             "question_items": question_items[:100],
-            "kind": "课堂小测",
+            "kind": kind or "课堂小测",
             "url": platform_url or "https://mobile.chaoxing.com/",
         }
 

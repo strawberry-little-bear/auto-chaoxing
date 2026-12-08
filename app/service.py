@@ -589,6 +589,7 @@ class AutomationService:
             raise HTTPException(404, "课堂小测不存在")
         quiz = dict(row)
         quiz["detail"] = json.loads(quiz["detail"])
+        quiz["kind"] = quiz["detail"].get("kind") or ""
         detail = self.client.quiz_detail(quiz)
         with db() as conn:
             old = json.loads(row["detail"])
