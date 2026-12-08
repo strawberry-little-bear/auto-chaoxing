@@ -206,14 +206,26 @@ $env:ANTHROPIC_API_KEY = "你的 Anthropic Key"
 | 位置签到 | 使用活动定位信息或设置页中的经纬度和地址 |
 | 签到码签到 | 在控制台填写老师公布的签到码 |
 | 手势签到 | 在控制台确认后处理，避免后台误触发验证 |
+| 人脸签到 | 使用账号已采集的人脸照片自动换取凭据（无需摄像头） |
 
 <p align="center">
-  <img src="docs/sign-verification.svg" alt="滑块和位置签到进入固定 Edge 窗口，人脸签到转交手机学习通" width="920">
+  <img src="docs/sign-verification.svg" alt="滑块和位置签到进入固定 Edge 窗口，人脸签到自动完成" width="920">
 </p>
 
 “二维码＋位置”“签到码＋位置”“手势＋位置”会在对应流程中附加位置参数。
 
-检测到滑块或安全校验时，程序会打开固定尺寸的独立 Edge 窗口，自动带入设置页保存的地址和经纬度，再由本人完成滑块。检测到学习通客户端人脸校验时，普通网页无法提供人脸桥，界面会明确提示使用手机学习通 App 完成。
+检测到滑块或安全校验时，程序会打开固定尺寸的独立 Edge 窗口，自动带入设置页保存的地址和经纬度，再由本人完成滑块。
+
+### 人脸签到工作原理
+
+人脸签到不需要打开摄像头。实现参考了开源项目 ChaoxingSignFaker 的思路：
+
+1. 程序以学习通 App 的身份（App User-Agent + RSA 加密的设备信息）在 `sso` 换取 `clientId`；
+2. 用内置公钥解出设备签名密钥 `cxcid` 和 `sc`；
+3. 拿账号里已存的人脸照片 ID（`currentFaceId`，来自 `collectionfilephotoEnc` 接口）调用 `check-face-result`，提交 `LiveDetectionStatus=1`（活体检测通过）、`collectStatus=1`（采集完成）和设备签名 `signToken`（cxcid + sc + MD5），换回 `faceEnc`；
+4. 把 `currentFaceId`、`faceEnc`、`faceCode` 一起带进签到请求提交。
+
+前提：账号此前在学习通 App 里完成过一次人脸采集（老师发起人脸签到并用手机通过一次即可，之后基线照片会保存在账号中）。若从未采集过，接口会返回“账号中还没有采集人脸照片”，需要先用手机完成一次。
 
 ## 📁 项目结构
 
@@ -223,6 +235,7 @@ auto-chaoxing/
 │   ├── main.py          FastAPI 接口与页面入口
 │   ├── service.py       扫描调度、签到策略、业务编排
 │   ├── chaoxing.py      学习通接口适配与题目提交
+│   ├── face.py          学习通 App 设备签名与人脸签到凭据
 │   ├── answer_assist.py 可配置 AI 答案草稿
 │   ├── database.py      SQLite 存储与设置
 │   ├── mobile_window.py 固定尺寸签到窗口与位置注入

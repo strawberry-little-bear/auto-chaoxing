@@ -11,6 +11,7 @@ from fastapi import HTTPException
 
 from .chaoxing import ChaoxingClient, ChaoxingError, parse_qr_payload
 from .database import db, get_settings, log, set_settings
+from .face import FaceError
 from .mobile_window import MobileWindowError, open_mobile_sign_window
 from .vault import load_credentials
 
@@ -238,7 +239,6 @@ class AutomationService:
                         auto_params = {"sign_code": sign_code} if sign_code else None
                     requires_human_verification = bool(
                         detail.get("requires_captcha")
-                        or detail.get("requires_face")
                         or detail.get("blocks_automation")
                     )
                     can_auto_sign = (
@@ -265,6 +265,10 @@ class AutomationService:
                             self._set_activity_status(activity["active_id"], "failed", str(exc))
                             result["errors"].append(str(exc))
                             log("WARNING", f"{activity['title']}：{exc}")
+                        except FaceError as exc:
+                            self._set_activity_status(activity["active_id"], "failed", f"人脸签到凭据获取失败：{exc}")
+                            result["errors"].append(str(exc))
+                            log("WARNING", f"{activity['title']}：人脸签到凭据获取失败：{exc}")
                 if settings["auto_homework"]:
                     works = self.client.homework_list(course)
                     for work in works:
@@ -400,6 +404,10 @@ class AutomationService:
         except ChaoxingError as exc:
             self._set_activity_status(active_id, "failed", str(exc))
             raise HTTPException(400, str(exc)) from exc
+        except FaceError as exc:
+            message = f"人脸签到凭据获取失败：{exc}"
+            self._set_activity_status(active_id, "failed", message)
+            raise HTTPException(400, message) from exc
 
     def check_manual_sign_status(self, active_id: str) -> dict:
         with db() as conn:
