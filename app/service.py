@@ -16,7 +16,6 @@ from .vault import load_credentials
 
 DEFAULT_SETTINGS = {
     "poll_interval": 60,
-    "course_filter": "517",
     "auto_sign": True,
     "auto_homework": True,
     "require_sign_approval": False,
@@ -33,6 +32,15 @@ DEFAULT_SETTINGS = {
     "address": "",
     "sign_name": "",
 }
+
+
+def _answer_needs_review(value: Any) -> bool:
+    answer = str(value or "").strip().lower()
+    return not answer or any(marker in answer for marker in (
+        "需核对", "需要核对", "无法确定", "不能确定", "不确定", "无法判断", "不能判断",
+        "无法作答", "无法回答", "不知道", "不清楚", "存疑", "可能是", "uncertain", "unsure",
+        "not sure", "cannot determine", "unable to determine", "unknown",
+    ))
 
 
 class AutomationService:
@@ -111,12 +119,8 @@ class AutomationService:
             return courses
 
     def selected_courses(self) -> list[dict]:
-        filter_text = self.settings["course_filter"].strip().lower()
         with db() as conn:
-            rows = [dict(row) for row in conn.execute("SELECT * FROM courses ORDER BY name")]
-        if filter_text:
-            rows = [row for row in rows if filter_text in row["name"].lower()]
-        return [row for row in rows if row["enabled"]]
+            return [dict(row) for row in conn.execute("SELECT * FROM courses WHERE enabled=1 ORDER BY name")]
 
     def patch_course(self, course_db_id: int, enabled: bool) -> None:
         with db() as conn:
@@ -201,6 +205,7 @@ class AutomationService:
                             )
                         if quiz["status"] == "pending":
                             result["new_quizzes"] += 1
+                            self._auto_process_quiz(quiz, settings)
                         continue
                     with db() as conn:
                         existing = conn.execute("SELECT detail FROM activities WHERE active_id=?", (activity["active_id"],)).fetchone()
@@ -302,24 +307,7 @@ class AutomationService:
                             )
                         if quiz["status"] == "pending":
                             result["new_quizzes"] += 1
-                            if settings["auto_answer"] and (settings.get("ai_api_key") or os.environ.get("OPENAI_API_KEY") or os.environ.get("ANTHROPIC_API_KEY")):
-                                with db() as conn:
-                                    saved = conn.execute(
-                                        "SELECT id, detail FROM quizzes WHERE quiz_id=? AND course_id=? AND class_id=?",
-                                        (quiz["quiz_id"], quiz["course_id"], quiz["class_id"]),
-                                    ).fetchone()
-                                    has_answer = conn.execute("SELECT 1 FROM quiz_answers WHERE quiz_id=? LIMIT 1", (saved["id"],)).fetchone()
-                                if not has_answer and not json.loads(saved["detail"]).get("auto_draft_attempted"):
-                                    try:
-                                        generated = self.generate_quiz_answers(saved["id"])
-                                        if settings["allow_quiz_submit"] and settings["auto_quiz_submit"]:
-                                            self.submit_quiz_answers(saved["id"], generated["answers"], automated=True)
-                                    except HTTPException as exc:
-                                        with db() as conn:
-                                            detail = json.loads(saved["detail"])
-                                            detail["auto_draft_attempted"] = True
-                                            conn.execute("UPDATE quizzes SET detail=? WHERE id=?", (json.dumps(detail, ensure_ascii=False), saved["id"]))
-                                        log("WARNING", f"课堂小测 {quiz['title']} AI 草稿生成失败：{exc.detail}")
+                            self._auto_process_quiz(quiz, settings)
             except ChaoxingError as exc:
                 result["errors"].append(f"{course['name']}：{exc}")
                 if "频繁" in str(exc):
@@ -327,6 +315,51 @@ class AutomationService:
                 log("WARNING", f"{course['name']}：{exc}")
         self.last_error = "；".join(result["errors"][:3])
         return result
+
+    def _auto_process_quiz(self, quiz: dict, settings: dict) -> None:
+        if not settings["auto_answer"]:
+            return
+        with self.lock:
+            with db() as conn:
+                saved = conn.execute(
+                    "SELECT id, status, detail FROM quizzes WHERE quiz_id=? AND course_id=? AND class_id=?",
+                    (quiz["quiz_id"], quiz["course_id"], quiz["class_id"]),
+                ).fetchone()
+                if not saved or saved["status"] != "pending":
+                    return
+                has_answer = conn.execute("SELECT 1 FROM quiz_answers WHERE quiz_id=? LIMIT 1", (saved["id"],)).fetchone()
+            if has_answer or json.loads(saved["detail"] or "{}").get("auto_draft_attempted"):
+                return
+            try:
+                generated = self.generate_quiz_answers(saved["id"])
+            except (HTTPException, ChaoxingError) as exc:
+                with db() as conn:
+                    current = conn.execute("SELECT detail FROM quizzes WHERE id=?", (saved["id"],)).fetchone()
+                    detail = json.loads(current["detail"] or "{}")
+                    detail["auto_draft_attempted"] = True
+                    conn.execute("UPDATE quizzes SET detail=? WHERE id=?", (json.dumps(detail, ensure_ascii=False), saved["id"]))
+                log("WARNING", f"课堂小测 {quiz['title']} AI 草稿生成失败：{getattr(exc, 'detail', str(exc))}")
+                return
+            answers = generated["answers"]
+            with db() as conn:
+                current = conn.execute("SELECT detail FROM quizzes WHERE id=?", (saved["id"],)).fetchone()
+            detail = json.loads(current["detail"] or "{}")
+            items = detail.get("question_items") or []
+            review_questions = [str(item.get("number")) for item in items if _answer_needs_review(answers.get(str(item.get("number"))))]
+            if not items or review_questions:
+                detail["ai_review_required"] = True
+                detail["ai_review_questions"] = review_questions
+                detail["ai_review_notice"] = datetime.now(timezone.utc).isoformat(timespec="microseconds")
+                with db() as conn:
+                    conn.execute("UPDATE quizzes SET detail=? WHERE id=?", (json.dumps(detail, ensure_ascii=False), saved["id"]))
+                log("WARNING", f"课堂小测 {quiz['title']} AI 草稿不完整或需要核对，未自动提交")
+                return
+            if not (settings["allow_quiz_submit"] and settings["auto_quiz_submit"]):
+                return
+            try:
+                self.submit_quiz_answers(saved["id"], answers, automated=True)
+            except HTTPException as exc:
+                log("WARNING", f"课堂小测 {quiz['title']} 自动提交失败：{exc.detail}")
 
     def _set_activity_status(self, active_id: str, status: str, message: str) -> None:
         with db() as conn:
@@ -400,11 +433,13 @@ class AutomationService:
             raise HTTPException(404, "签到活动不存在")
         activity = dict(row)
         detail = json.loads(activity.get("detail") or "{}")
-        if detail.get("requires_face"):
-            raise HTTPException(409, "本次签到要求学习通客户端人脸校验，请使用手机学习通 App 打开并完成")
         self.client.ensure_login()
         settings = get_settings()
-        location = {
+        requires_face = bool(detail.get("requires_face"))
+        # Keep face and anti-cheat checks in the official page. For these
+        # activities, do not inject a location result or trigger submission;
+        # let the user complete the platform's own camera and slider prompts.
+        location = None if requires_face else {
             "latitude": settings.get("latitude", "-1"),
             "longitude": settings.get("longitude", "-1"),
             "address": settings.get("address", ""),
@@ -417,7 +452,7 @@ class AutomationService:
                 activity["active_id"],
                 cookies=list(self.client.client.cookies.jar),
                 location=location,
-                auto_submit=str(other_id) == "4",
+                auto_submit=str(other_id) == "4" and not requires_face,
             )
         except (OSError, MobileWindowError) as exc:
             raise HTTPException(500, f"无法打开固定尺寸签到窗口：{exc}") from exc

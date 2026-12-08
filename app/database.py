@@ -97,7 +97,7 @@ def db():
 
 
 DEFAULT_SETTINGS = {
-    "poll_interval": "60", "course_filter": "517", "auto_sign": "true", "auto_homework": "true",
+    "poll_interval": "60", "auto_sign": "true", "auto_homework": "true",
     "require_sign_approval": "false", "auto_answer": "false", "latitude": "-1", "longitude": "-1",
     "auto_quiz": "true", "allow_quiz_submit": "false", "auto_quiz_submit": "false", "address": "", "sign_name": "",
     "ai_provider": "openai-compatible", "ai_base_url": "http://127.0.0.1:8317/v1", "ai_api_key": "", "ai_model": "gpt-4o-mini",
@@ -108,6 +108,7 @@ def init_db() -> None:
     Path(DATA_DIR := DATABASE_PATH.parent).mkdir(parents=True, exist_ok=True)
     with db() as conn:
         conn.executescript(SCHEMA)
+        conn.execute("DELETE FROM settings WHERE key='course_filter'")
         conn.executemany("INSERT OR IGNORE INTO settings(key, value) VALUES (?, ?)", DEFAULT_SETTINGS.items())
 
 

@@ -1,8 +1,11 @@
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 const notificationStorageKey = 'auto-chaoxing-seen-items';
+const reviewNotificationStorageKey = 'auto-chaoxing-seen-quiz-reviews';
 let savedNotificationIds = {};
 try { savedNotificationIds = JSON.parse(localStorage.getItem(notificationStorageKey) || '{}') || {}; } catch { savedNotificationIds = {}; }
+let seenQuizReviews = [];
+try { const saved = JSON.parse(localStorage.getItem(reviewNotificationStorageKey) || '[]'); if (Array.isArray(saved)) seenQuizReviews = saved; } catch { /* Keep notifications available for this page session. */ }
 const state = { status: {}, account: {}, settings: {}, courses: [], activities: [], homework: [], quizzes: [], logs: [], currentView: 'overview', signFilter: 'all', activeHomework: null, activeQuiz: null, activeSign: null, qrStream: null, qrScanTimer: null, confirmAction: null, seenItems: { activities: Array.isArray(savedNotificationIds.activities) ? savedNotificationIds.activities : null, homework: Array.isArray(savedNotificationIds.homework) ? savedNotificationIds.homework : null, quizzes: Array.isArray(savedNotificationIds.quizzes) ? savedNotificationIds.quizzes : null }, notificationQueue: [] };
 const titles = { overview: '学习总览', courses: '我的课程', signs: '签到记录', homework: '作业管理', quizzes: '课堂练习', settings: '偏好设置', logs: '运行日志' };
 const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -93,6 +96,12 @@ function askConfirm(title, copy, action) {
   openModal('confirm-modal');
 }
 
+function showNotifications() {
+  $('#notification-list').innerHTML = state.notificationQueue.map((item) => `<li><strong>${escapeHtml(item.kind)}</strong><span>${escapeHtml(item.title)}</span>${item.course ? `<small>${escapeHtml(item.course)}</small>` : ''}</li>`).join('');
+  $('#notification-count').textContent = `${state.notificationQueue.length} 项提醒`;
+  openModal('notification-modal');
+}
+
 function notifyNewItems(kind, items, enabled) {
   const ids = items.map((item) => String(item.id));
   const previous = state.seenItems[kind];
@@ -106,9 +115,26 @@ function notifyNewItems(kind, items, enabled) {
     title: item.title || (kind === 'activities' ? item.kind : '未命名'),
     course: item.course_id ? `课程 ${item.course_id}` : '',
   })));
-  $('#notification-list').innerHTML = state.notificationQueue.map((item) => `<li><strong>${escapeHtml(item.kind)}</strong><span>${escapeHtml(item.title)}</span>${item.course ? `<small>${escapeHtml(item.course)}</small>` : ''}</li>`).join('');
-  $('#notification-count').textContent = `发现 ${state.notificationQueue.length} 项新内容`;
-  openModal('notification-modal');
+  showNotifications();
+}
+
+function notifyQuizReviews(items) {
+  const notices = [];
+  for (const quiz of items) {
+    if (quiz.status !== 'pending') continue;
+    const detail = JSON.parse(quiz.detail || '{}');
+    if (!detail.ai_review_required || !detail.ai_review_notice) continue;
+    const noticeId = `${quiz.id}:${detail.ai_review_notice}`;
+    if (seenQuizReviews.includes(noticeId)) continue;
+    seenQuizReviews.push(noticeId);
+    const questions = detail.ai_review_questions || [];
+    notices.push({ kind: 'AI 草稿需要核对', title: quiz.title || '课堂练习', course: questions.length ? `第 ${questions.join('、')} 题需要核对，未自动提交` : '题目未读取完整，未自动提交' });
+  }
+  if (!notices.length) return;
+  seenQuizReviews = seenQuizReviews.slice(-200);
+  try { localStorage.setItem(reviewNotificationStorageKey, JSON.stringify(seenQuizReviews)); } catch { /* Avoid repeated notifications in this session. */ }
+  state.notificationQueue.push(...notices);
+  showNotifications();
 }
 
 async function refresh(quiet = false, notifyNew = false) {
@@ -153,10 +179,10 @@ function renderStatus() {
     : '<strong>尚未保存账号</strong><small>保存后可自动登录</small>';
 }
 
-async function loadCourses() { state.courses = await api('/courses'); renderCourses(); }
+async function loadCourses() { state.courses = await api('/courses'); renderCourses(); renderSigns(); }
 async function loadActivities(notify = false) { state.activities = await api('/activities'); notifyNewItems('activities', state.activities, notify); renderSigns(); }
 async function loadHomework(notify = false) { state.homework = await api('/homework'); notifyNewItems('homework', state.homework, notify); renderHomework(); }
-async function loadQuizzes(notify = false) { state.quizzes = await api('/quizzes'); notifyNewItems('quizzes', state.quizzes, notify); renderQuizzes(); }
+async function loadQuizzes(notify = false) { state.quizzes = await api('/quizzes'); notifyNewItems('quizzes', state.quizzes, notify); notifyQuizReviews(state.quizzes); renderQuizzes(); }
 async function loadLogs() { state.logs = await api('/logs'); renderLogs(); }
 
 function renderQuestionAnswers(detail, answers = {}) {
@@ -238,6 +264,8 @@ function renderSigns() {
   const labels = { pending: '待处理', success: '已成功', failed: '失败' };
   $('#sign-table').innerHTML = items.map((item) => {
     const detail = JSON.parse(item.detail || '{}');
+    const course = state.courses.find((entry) => String(entry.course_id) === String(item.course_id) && String(entry.class_id) === String(item.class_id));
+    const courseName = course?.name?.trim() || '未知课程';
     const needsParameters = [2, 5].includes(Number(detail.other_id));
     const needsGestureReview = Number(detail.other_id) === 3;
     const needsFaceVerification = faceVerificationRequired(detail);
@@ -246,9 +274,9 @@ function renderSigns() {
       ? `<button class="btn btn-light" data-sign="${escapeHtml(item.active_id)}">${needsParameters ? '填写签到参数' : needsGestureReview ? '提交手势签到' : item.status === 'failed' ? '重试签到' : '立即签到'}</button>`
       : '';
     const manualAction = needsFaceVerification
-      ? '<span class="btn btn-light" aria-disabled="true">需用手机学习通</span>'
+      ? '<span class="btn btn-light" title="此活动的人脸验证需要学习通客户端桥接，当前 Edge 网页不会调起电脑摄像头">需官方客户端验证</span>'
       : needsManualVerification
-      ? `<button class="btn btn-accent manual-sign-link" type="button" data-manual-verify="${escapeHtml(item.active_id)}" title="打开固定尺寸的独立 Edge 签到窗口">人工验证 ↗</button>`
+      ? `<button class="btn btn-accent manual-sign-link" type="button" data-manual-verify="${escapeHtml(item.active_id)}" title="打开学习通官方签到页，由你本人完成验证">人工验证 ↗</button>`
       : '';
     const checkAction = needsManualVerification
       ? `<button class="btn btn-light" data-check-sign="${escapeHtml(item.active_id)}">检查结果</button>`
@@ -256,7 +284,7 @@ function renderSigns() {
     const action = item.status === 'success'
       ? '<span class="table-sub">无需操作</span>'
       : `<div class="table-actions">${primaryAction}${manualAction}${checkAction}</div>`;
-    return `<tr><td><div class="table-title">${escapeHtml(item.title)}</div><div class="table-sub">${formatTime(item.created_at)}</div></td><td>${escapeHtml(item.course_id)}</td><td>${escapeHtml(item.kind)}</td><td><span class="status-badge ${item.status}">${labels[item.status] || item.status}</span>${detail.message ? `<div class="table-sub">${escapeHtml(detail.message)}</div>` : ''}</td><td>${action}</td></tr>`;
+    return `<tr><td><div class="table-title">${escapeHtml(item.title)}</div><div class="table-sub">${formatTime(item.created_at)}</div></td><td>${escapeHtml(courseName)}</td><td>${escapeHtml(item.kind)}</td><td><span class="status-badge ${item.status}">${labels[item.status] || item.status}</span>${detail.message ? `<div class="table-sub">${escapeHtml(detail.message)}</div>` : ''}</td><td>${action}</td></tr>`;
   }).join('');
   $('#sign-empty').style.display = items.length ? 'none' : 'block';
 }
@@ -270,7 +298,8 @@ function renderQuizzes() {
   $('#quiz-list').innerHTML = state.quizzes.length ? state.quizzes.map((quiz) => {
     const detail = JSON.parse(quiz.detail || '{}');
     const kind = detail.kind === '随堂练习' ? '随堂练习' : '课堂小测';
-    return `<article class="homework-card"><span class="work-icon">✓</span><div class="work-main"><h3>${escapeHtml(quiz.title)}</h3><p>课程 ${escapeHtml(quiz.course_id)} · ${kind} · ${formatTime(quiz.created_at)} 发现</p></div><span class="work-deadline">${escapeHtml(quiz.deadline || '待核对截止时间')}</span><span class="status-badge ${quiz.status === 'submitted' ? 'success' : 'pending'}">${quiz.status === 'submitted' ? '已完成' : '待完成'}</span><button class="btn btn-light" data-quiz="${quiz.id}">查看题目</button></article>`;
+    const review = quiz.status === 'pending' && detail.ai_review_required ? '<p>AI 草稿需要核对，未自动提交</p>' : '';
+    return `<article class="homework-card"><span class="work-icon">✓</span><div class="work-main"><h3>${escapeHtml(quiz.title)}</h3><p>课程 ${escapeHtml(quiz.course_id)} · ${kind} · ${formatTime(quiz.created_at)} 发现</p>${review}</div><span class="work-deadline">${escapeHtml(quiz.deadline || '待核对截止时间')}</span><span class="status-badge ${quiz.status === 'submitted' ? 'success' : 'pending'}">${quiz.status === 'submitted' ? '已完成' : detail.ai_review_required ? '需核对' : '待完成'}</span><button class="btn btn-light" data-quiz="${quiz.id}">查看题目</button></article>`;
   }).join('') : '<div class="empty-state panel">暂无课堂练习，扫描课程后会自动汇总。</div>';
 }
 
@@ -415,7 +444,7 @@ function openSignModal(activity) {
   };
   $('#sign-help').textContent = help[otherId] || '请确认当前签到信息后提交。';
   if (faceVerificationRequired(detail)) {
-    $('#sign-help').textContent = '本次签到要求学习通客户端人脸校验，网页无法完成。请使用手机学习通 App 打开该签到。';
+    $('#sign-help').textContent = '本次签到要求人脸和滑块校验。当前官方网页通过学习通客户端桥接完成人脸校验，Edge 页面没有调用电脑摄像头的流程；点击后回到初始页表示网页验证没有完成，请勿重复点击。请使用支持此校验的学习通官方客户端；若必须在电脑完成，请联系老师提供电脑端可用的签到方式或关闭本次人脸校验。';
   }
   openModal('sign-modal');
 }

@@ -105,7 +105,7 @@
         <div class="page-heading"><div><p class="date-line">偏好设置</p><h1>按你的节奏运行。</h1><p class="subtitle">设置会立即保存，并应用于下一轮监控。</p></div></div>
         <form id="settings-form" class="settings-layout">
           <div class="panel settings-main">
-            <h3>自动监控</h3><div class="form-row"><label>检查间隔（秒）<input type="number" name="poll_interval" min="30" max="3600"></label><label>课程关键词<input name="course_filter" placeholder="例如：517"></label></div>
+            <h3>自动监控</h3><div class="form-row"><label>检查间隔（秒）<input type="number" name="poll_interval" min="30" max="3600"></label></div>
             <div class="toggle-row"><div><strong>自动签到</strong><small>检测到有效签到后自动提交</small></div><label class="switch"><input type="checkbox" name="auto_sign"><span></span></label></div>
             <div class="toggle-row"><div><strong>签到前需要我确认</strong><small>发现签到时只提醒，不自动提交</small></div><label class="switch"><input type="checkbox" name="require_sign_approval"><span></span></label></div>
             <div class="toggle-row"><div><strong>自动汇总作业</strong><small>扫描课程中的待完成作业</small></div><label class="switch"><input type="checkbox" name="auto_homework"><span></span></label></div>
@@ -180,6 +180,6 @@
   <dialog id="notification-modal" class="modal modal-small" aria-labelledby="notification-title"><div class="modal-head"><div><p class="date-line">新内容提醒</p><h2 id="notification-title">有新的学习事项</h2></div><button type="button" class="close-btn" id="notification-close" aria-label="关闭">×</button></div><p class="modal-copy" id="notification-count"></p><ul class="notification-list" id="notification-list" aria-live="polite"></ul><div class="modal-actions"><button type="button" class="btn btn-primary" id="notification-ok">知道了</button></div></dialog>
   <div id="toast" class="toast" role="status"></div>
   <script src="/static/vendor/jsQR.js"></script>
-  <script src="/static/app.js?v=20261207-face-app-only"></script>
+  <script src="/static/app.js?v=20261208-quiz-review-notice"></script>
 </body>
 </html>

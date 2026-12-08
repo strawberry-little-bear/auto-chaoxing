@@ -8,7 +8,6 @@ class AccountIn(BaseModel):
 
 class SettingsIn(BaseModel):
     poll_interval: int = Field(default=60, ge=30, le=3600)
-    course_filter: str = Field(default="", max_length=100)
     auto_sign: bool = True
     auto_homework: bool = True
     require_sign_approval: bool = False
