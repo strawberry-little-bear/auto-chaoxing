@@ -455,7 +455,7 @@ function openSignModal(activity) {
   };
   $('#sign-help').textContent = help[otherId] || '请确认当前签到信息后提交。';
   if (manualVerificationRequired(detail)) {
-    $('#sign-help').textContent = '该活动开启了防作弊或滑块验证，学习通会拒绝网页端的自动提交。请点击“人工验证”打开官方签到页，由你本人完成滑块后签到。';
+    $('#sign-help').textContent = '该活动开启了防作弊或滑块验证。点击“人工验证”会打开官方签到页并自动提交位置，滑块会自动求解，正常情况无需手动拖动。';
   } else if (faceVerificationRequired(detail)) {
     $('#sign-help').textContent = '本次签到要求人脸＋滑块校验。点击“人工验证”会打开官方签到页并自动注入人脸凭据（无需摄像头），随后自动解滑块完成签到；前提是账号此前在学习通 App 里完成过人脸采集。';
   }

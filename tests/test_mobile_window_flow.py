@@ -67,6 +67,18 @@ def test_inject_face_and_location_builds_expression():
     assert "32.0614" in joined
 
 
+def test_inject_location_only_skips_face_block():
+    websocket = _FakeWebSocket({})
+    session = _RecordingSession(websocket, {})
+    location = {"latitude": "1.0", "longitude": "2.0", "address": "somewhere"}
+    _inject_face_and_location(session, None, location)
+    joined = "\n".join(session.calls)
+    assert "FACE_RECOGNITION_CHECK_RESULT" not in joined
+    assert "checkFaceFinish" not in joined
+    assert "LOCATION_RESULT" in joined
+    assert "__signSubmits" in joined
+
+
 def test_complete_window_success_flow(monkeypatch):
     websocket = _FakeWebSocket({})
     responses = [

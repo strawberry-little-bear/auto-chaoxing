@@ -446,20 +446,22 @@ class AutomationService:
         requires_face = bool(detail.get("requires_face"))
         other_id = detail.get("other_id")
 
-        if requires_face:
-            # 人脸＋滑块的活动：在官方页面里注入人脸凭据后由页面自己提交，
-            # 通过后自动解滑块，全程无需摄像头和手动拖动。
+        if requires_face or (detail.get("requires_captcha") and detail.get("blocks_automation")):
+            # 人脸＋滑块，或防作弊＋滑块的活动：在官方页面里注入凭据/位置后
+            # 由页面自己提交，通过后自动解滑块，全程无需摄像头和手动拖动。
             location = {
                 "latitude": settings.get("latitude", "-1"),
                 "longitude": settings.get("longitude", "-1"),
                 "address": settings.get("address", ""),
             }
-            try:
-                face = self.client._face_credentials(activity)
-            except (ChaoxingError, FaceError) as exc:
-                message = f"人脸凭据获取失败：{exc}"
-                self._set_activity_status(active_id, "failed", message)
-                raise HTTPException(400, message) from exc
+            face = None
+            if requires_face:
+                try:
+                    face = self.client._face_credentials(activity)
+                except (ChaoxingError, FaceError) as exc:
+                    message = f"人脸凭据获取失败：{exc}"
+                    self._set_activity_status(active_id, "failed", message)
+                    raise HTTPException(400, message) from exc
 
             def solve_captcha(referer: str) -> str:
                 from .captcha import CaptchaSolver
@@ -488,7 +490,7 @@ class AutomationService:
             log("INFO", f"自动完成签到 {activity['title']}：{result.get('message', '')}")
             return result
 
-        # 非人脸活动：保留原有流程（注入位置，可选自动提交）。
+        # 其余活动：保留原有流程（注入位置，可选自动提交）。
         location = {
             "latitude": settings.get("latitude", "-1"),
             "longitude": settings.get("longitude", "-1"),

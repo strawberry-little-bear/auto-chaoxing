@@ -274,7 +274,7 @@ def _page_evaluate(session: _CdpSession, expression: str):
 
 def _inject_face_and_location(
     session: _CdpSession,
-    face: dict[str, str],
+    face: dict[str, str] | None,
     location: dict | None,
 ) -> None:
     """把人脸凭据和位置注入官方签到页的 JS 上下文。
@@ -283,18 +283,13 @@ def _inject_face_and_location(
     注入 FACE_RECOGNITION_CHECK_RESULT / currentFaceId / checkFaceFinish
     等价于 App 完成了人脸校验；提交由页面自己的 sendData2 发出，
     携带完整浏览器指纹，防作弊才放行（返回 validate 而不是环境异常）。
+    ``face`` 传 None 时只注入位置（纯滑块+位置场景）。
     """
-    enc = json.dumps(face.get("faceEnc", ""))
-    code = json.dumps(face.get("faceCode", ""))
-    object_id = json.dumps(face.get("currentFaceId", ""))
     latitude = str(location.get("latitude", "")).strip() if location else ""
     longitude = str(location.get("longitude", "")).strip() if location else ""
     address = str(location.get("address", "")).strip() if location else ""
     expression = (
         "(() => {"
-        f"window.FACE_RECOGNITION_CHECK_RESULT = {{enc: {enc}, code: {code}}};"
-        f"window.currentFaceId = {object_id};"
-        "window.checkFaceFinish = 1;"
         "window.chongfu = 0;"
         "window.__signSubmits = [];"
         "const origOpen = XMLHttpRequest.prototype.open;"
@@ -309,6 +304,15 @@ def _inject_face_and_location(
         "  return origSend.apply(this, arguments);"
         "};"
     )
+    if face:
+        enc = json.dumps(face.get("faceEnc", ""))
+        code = json.dumps(face.get("faceCode", ""))
+        object_id = json.dumps(face.get("currentFaceId", ""))
+        expression += (
+            f"window.FACE_RECOGNITION_CHECK_RESULT = {{enc: {enc}, code: {code}}};"
+            f"window.currentFaceId = {object_id};"
+            "window.checkFaceFinish = 1;"
+        )
     if latitude and longitude and address:
         expression += (
             f"const set = (id, v) => {{ const el = document.querySelector(id); if (el) el.value = v; }};"
@@ -339,14 +343,16 @@ def complete_mobile_sign_window(
     class_id: str,
     active_id: str,
     cookies: list[Cookie],
-    face: dict[str, str],
+    face: dict[str, str] | None,
     location: dict | None,
     solve_captcha=None,
 ) -> dict:
     """在官方页面里自动完成人脸＋滑块＋位置签到。
 
-    ``solve_captcha`` 是一个可调用对象（引用 app.captcha.CaptchaSolver.solve），
-    由调用方传入以避免循环导入；返回 validate 令牌。
+    ``face`` 传 None 时适用于纯滑块+位置活动：只注入位置后由页面提交，
+    服务器返回 validate 后同样自动解滑块重提。``solve_captcha`` 是一个
+    可调用对象（引用 app.captcha.CaptchaSolver.solve），由调用方传入
+    以避免循环导入；返回 validate 令牌。
     """
     with _WINDOW_LOCK:
         url = mobile_sign_url(course_id, class_id, active_id)
@@ -376,7 +382,7 @@ def complete_mobile_sign_window(
                     if solve_captcha is None:
                         return {
                             "url": url, "status": "captcha_required",
-                            "message": "已通过人脸校验，页面弹出滑块验证，请手动拖动滑块完成签到",
+                            "message": "已通过校验，页面弹出滑块验证，请手动拖动滑块完成签到",
                         }
                     validate_token = solve_captcha(url)
                     _page_evaluate(
