@@ -619,6 +619,13 @@ class ChaoxingClient:
             if code_match:
                 self._request("GET", "https://mobilelearn.chaoxing.com/pptSign/analysis2", params={"DB_STRATEGY": "RANDOM", "code": code_match.group(1)})
                 time.sleep(0.5)
+        captcha_referer = (
+            "https://mobilelearn.chaoxing.com/newsign/preSign"
+            f"?courseId={quote(str(activity.get('course_id') or ''), safe='')}"
+            f"&classId={quote(str(activity.get('class_id') or ''), safe='')}"
+            f"&activePrimaryId={quote(str(active_id), safe='')}&general=1&sys=1&ls=1&appType=15"
+        )
+        captcha_tried = False
         params = self._sign_common(activity)
         if other_id in (3, 5):
             credential = sign_code
@@ -644,7 +651,9 @@ class ChaoxingClient:
 
         include_location = other_id == 4 or bool(detail.get("requires_location")) or bool(use_location)
         face_credentials: dict[str, str] | None = None
-        if detail.get("requires_face") or detail.get("other_id") == 0:
+        # 只有平台明确要求人脸校验时才去换凭据。本项目的 other_id=0 是普通签到，
+        # 不是拍照签到，不能据此触发人脸流程。
+        if detail.get("requires_face"):
             face_credentials = self._face_credentials(activity)
         if face_credentials:
             params.update(face_credentials)
@@ -700,6 +709,31 @@ class ChaoxingClient:
         else:
             response = self._request("GET", "https://mobilelearn.chaoxing.com/pptSign/stuSignajax", params=params)
         result = text(response).strip()
+        if result == "validate":
+            # 学习通要求滑块校验：解出 validate 后带上重试一次。
+            from .captcha import CaptchaError, CaptchaSolver
+
+            if not captcha_tried:
+                captcha_tried = True
+                solver = CaptchaSolver(self.client, captcha_referer)
+                validate_token = solver.solve()
+                params["validate"] = validate_token
+                if other_id == 3:
+                    response = self._request(
+                        "POST",
+                        "https://mobilelearn.chaoxing.com/pptSign/stuSignajax",
+                        data=params,
+                        headers={
+                            "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
+                            "X-Requested-With": "XMLHttpRequest",
+                            "Referer": f"https://mobilelearn.chaoxing.com/newsign/preSign?id={active_id}",
+                        },
+                    )
+                else:
+                    response = self._request("GET", "https://mobilelearn.chaoxing.com/pptSign/stuSignajax", params=params)
+                result = text(response).strip()
+            else:
+                raise ChaoxingError("滑块验证未通过，请重试或改用人工验证")
         if result in {"success", "success2"}:
             return "签到成功"
         if result != "success":
@@ -736,6 +770,12 @@ class ChaoxingClient:
                 raise ChaoxingError(f"人脸签到未通过：{reason}")
             if result.startswith("[face]"):
                 raise ChaoxingError(f"人脸签到未通过：{result.removeprefix('[face]')[:100]}")
+            if "环境异常" in result:
+                raise ChaoxingError(
+                    "学习通判定签到环境异常：该活动开启了防作弊或滑块验证，"
+                    "平台要求使用学习通客户端真实设备指纹提交，网页端无法通过。"
+                    "请打开人工验证窗口，在官方页面完成滑块后签到"
+                )
             if "签到码" in result or "90002" in result:
                 raise ChaoxingError("签到码无效或已过期")
             raise ChaoxingError(f"签到提交失败：{result[:100] or '未知返回'}")

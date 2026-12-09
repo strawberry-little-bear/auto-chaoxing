@@ -9,3 +9,8 @@ apscheduler>=3.10,<4
 beautifulsoup4>=4.12,<5
 anthropic>=0.70,<2
 websockets>=13,<18
+# 滑块验证码求解：模型含 MatMul-int8 算子，1.21+ 的 CPU EP/DLL 在
+# Windows 上有问题，锁定 1.20.1（DML 直连）与配套 numpy。
+onnxruntime-directml==1.20.1
+numpy==2.2.6
+pillow>=10,<14

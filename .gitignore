@@ -2,7 +2,9 @@
 __pycache__/
 *.py[cod]
 .pytest_cache/
-data/
+data/*
+!data/models/
+!data/models/captcha.ort
 .env
 *.log
 *.db

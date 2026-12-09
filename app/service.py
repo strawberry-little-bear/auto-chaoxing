@@ -444,15 +444,56 @@ class AutomationService:
         self.client.ensure_login()
         settings = get_settings()
         requires_face = bool(detail.get("requires_face"))
-        # Keep face and anti-cheat checks in the official page. For these
-        # activities, do not inject a location result or trigger submission;
-        # let the user complete the platform's own camera and slider prompts.
-        location = None if requires_face else {
+        other_id = detail.get("other_id")
+
+        if requires_face:
+            # 人脸＋滑块的活动：在官方页面里注入人脸凭据后由页面自己提交，
+            # 通过后自动解滑块，全程无需摄像头和手动拖动。
+            location = {
+                "latitude": settings.get("latitude", "-1"),
+                "longitude": settings.get("longitude", "-1"),
+                "address": settings.get("address", ""),
+            }
+            try:
+                face = self.client._face_credentials(activity)
+            except (ChaoxingError, FaceError) as exc:
+                message = f"人脸凭据获取失败：{exc}"
+                self._set_activity_status(active_id, "failed", message)
+                raise HTTPException(400, message) from exc
+
+            def solve_captcha(referer: str) -> str:
+                from .captcha import CaptchaSolver
+
+                solver = CaptchaSolver(self.client.client, referer)
+                return solver.solve()
+
+            from .mobile_window import complete_mobile_sign_window
+
+            try:
+                result = complete_mobile_sign_window(
+                    activity["course_id"],
+                    activity["class_id"],
+                    active_id,
+                    cookies=list(self.client.client.cookies.jar),
+                    face=face,
+                    location=location,
+                    solve_captcha=solve_captcha,
+                )
+            except MobileWindowError as exc:
+                raise HTTPException(500, f"无法打开固定尺寸签到窗口：{exc}") from exc
+            if result.get("status") == "success":
+                self._set_activity_status(active_id, "success", result.get("message", "签到成功"))
+            else:
+                self._set_activity_status(active_id, "failed", result.get("message", "签到失败"))
+            log("INFO", f"自动完成签到 {activity['title']}：{result.get('message', '')}")
+            return result
+
+        # 非人脸活动：保留原有流程（注入位置，可选自动提交）。
+        location = {
             "latitude": settings.get("latitude", "-1"),
             "longitude": settings.get("longitude", "-1"),
             "address": settings.get("address", ""),
         }
-        other_id = detail.get("other_id")
         try:
             result = open_mobile_sign_window(
                 activity["course_id"],
@@ -460,7 +501,7 @@ class AutomationService:
                 activity["active_id"],
                 cookies=list(self.client.client.cookies.jar),
                 location=location,
-                auto_submit=str(other_id) == "4" and not requires_face,
+                auto_submit=str(other_id) == "4",
             )
         except (OSError, MobileWindowError) as exc:
             raise HTTPException(500, f"无法打开固定尺寸签到窗口：{exc}") from exc

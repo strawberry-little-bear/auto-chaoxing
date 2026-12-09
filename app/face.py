@@ -280,6 +280,11 @@ class AppSession:
             raise FaceError("获取 faceEnc 失败：学习通返回了非 JSON 内容") from exc
         enc = str((payload or {}).get("enc") or "").strip()
         if not enc:
+            code = str((payload or {}).get("code") or "")
             detail = json.dumps(payload, ensure_ascii=False)[:200]
+            if code == "CFR006":
+                raise FaceError("人脸签名校验失败（CFR006）：设备签名未被平台接受，无法换取 faceEnc")
+            if code == "CFR007":
+                raise FaceError("人脸校验会话不匹配（CFR007）：当前会话没有先打开签到页，请重试")
             raise FaceError(f"获取 faceEnc 失败：{detail or '学习通未返回人脸凭据'}")
         return enc, str(payload.get("code") or "")
