@@ -265,3 +265,142 @@ def open_mobile_sign_window(
             "captcha_visible": status.get("hasCaptcha", False),
             "sign_button_visible": status.get("hasSignButton", False),
         }
+
+
+def _page_evaluate(session: _CdpSession, expression: str):
+    result = session.send("Runtime.evaluate", {"expression": expression, "returnByValue": True})
+    return result.get("result", {}).get("value")
+
+
+def _inject_face_and_location(
+    session: _CdpSession,
+    face: dict[str, str] | None,
+    location: dict | None,
+) -> None:
+    """把人脸凭据和位置注入官方签到页的 JS 上下文。
+
+    页面原生的人脸流程要靠 App 的 jsBridge 回调（网页里永远不会发生），
+    注入 FACE_RECOGNITION_CHECK_RESULT / currentFaceId / checkFaceFinish
+    等价于 App 完成了人脸校验；提交由页面自己的 sendData2 发出，
+    携带完整浏览器指纹，防作弊才放行（返回 validate 而不是环境异常）。
+    ``face`` 传 None 时只注入位置（纯滑块+位置场景）。
+    """
+    latitude = str(location.get("latitude", "")).strip() if location else ""
+    longitude = str(location.get("longitude", "")).strip() if location else ""
+    address = str(location.get("address", "")).strip() if location else ""
+    expression = (
+        "(() => {"
+        "window.chongfu = 0;"
+        "window.__signSubmits = [];"
+        "const origOpen = XMLHttpRequest.prototype.open;"
+        "const origSend = XMLHttpRequest.prototype.send;"
+        "XMLHttpRequest.prototype.open = function(m, u) { this.__url = u; return origOpen.apply(this, arguments); };"
+        "XMLHttpRequest.prototype.send = function(body) {"
+        "  this.addEventListener('load', () => {"
+        "    if (String(this.__url || '').includes('stuSignajax')) {"
+        "      window.__signSubmits.push({body: String(body || '').slice(0, 400), resp: String(this.responseText).slice(0, 200)});"
+        "    }"
+        "  });"
+        "  return origSend.apply(this, arguments);"
+        "};"
+    )
+    if face:
+        enc = json.dumps(face.get("faceEnc", ""))
+        code = json.dumps(face.get("faceCode", ""))
+        object_id = json.dumps(face.get("currentFaceId", ""))
+        expression += (
+            f"window.FACE_RECOGNITION_CHECK_RESULT = {{enc: {enc}, code: {code}}};"
+            f"window.currentFaceId = {object_id};"
+            "window.checkFaceFinish = 1;"
+        )
+    if latitude and longitude and address:
+        expression += (
+            f"const set = (id, v) => {{ const el = document.querySelector(id); if (el) el.value = v; }};"
+            f"set('#latitude', {json.dumps(latitude)}); set('#longitude', {json.dumps(longitude)});"
+            f"set('#paramAddress', {json.dumps(address, ensure_ascii=False)});"
+            f"set('#locationText', {json.dumps(address, ensure_ascii=False)});"
+            f"set('#mapData', {json.dumps(address, ensure_ascii=False)});"
+            f"window.LOCATION_RESULT = JSON.stringify({{result:1, latitude:Number({json.dumps(latitude)}), "
+            f"longitude:Number({json.dumps(longitude)}), address:{json.dumps(address, ensure_ascii=False)}, altitude:0}});"
+        )
+    expression += "return 'ok';})()"
+    _page_evaluate(session, expression)
+
+
+def _collect_submit(session: _CdpSession, minimum: int, timeout: float = 12.0) -> list[dict]:
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        time.sleep(1.0)
+        raw = _page_evaluate(session, "JSON.stringify(window.__signSubmits || [])")
+        submits = json.loads(raw or "[]")
+        if len(submits) >= minimum:
+            return submits
+    return []
+
+
+def complete_mobile_sign_window(
+    course_id: str,
+    class_id: str,
+    active_id: str,
+    cookies: list[Cookie],
+    face: dict[str, str] | None,
+    location: dict | None,
+    solve_captcha=None,
+) -> dict:
+    """在官方页面里自动完成人脸＋滑块＋位置签到。
+
+    ``face`` 传 None 时适用于纯滑块+位置活动：只注入位置后由页面提交，
+    服务器返回 validate 后同样自动解滑块重提。``solve_captcha`` 是一个
+    可调用对象（引用 app.captcha.CaptchaSolver.solve），由调用方传入
+    以避免循环导入；返回 validate 令牌。
+    """
+    with _WINDOW_LOCK:
+        url = mobile_sign_url(course_id, class_id, active_id)
+        target = _ensure_browser()
+        try:
+            with connect(target["webSocketDebuggerUrl"], open_timeout=5, close_timeout=2) as websocket:
+                session = _CdpSession(websocket)
+                _set_cookies(session, list(cookies))
+                session.send("Page.enable")
+                session.send("Page.bringToFront")
+                session.send("Page.navigate", {"url": url})
+                _wait_for_page(session)
+
+                _page_evaluate(session, f"localStorage.removeItem('pptactive{active_id}')")
+                _inject_face_and_location(session, face, location)
+
+                time.sleep(0.3)
+                _page_evaluate(
+                    session,
+                    "document.querySelector('a[href=\"javascript:sign();\"]')?.click(); 'clicked'",
+                )
+                submits = _collect_submit(session, minimum=1)
+                first = submits[-1] if submits else {}
+                response = str(first.get("resp", ""))
+
+                if response == "validate":
+                    if solve_captcha is None:
+                        return {
+                            "url": url, "status": "captcha_required",
+                            "message": "已通过校验，页面弹出滑块验证，请手动拖动滑块完成签到",
+                        }
+                    validate_token = solve_captcha(url)
+                    _page_evaluate(
+                        session,
+                        f"mySignCaptchaUtils.VALIDATE_CODE_STR = {json.dumps(validate_token)}; 'set'",
+                    )
+                    time.sleep(0.3)
+                    _page_evaluate(session, "sendData2('/pptSign/stuSignajax'); 'resubmitted'")
+                    submits = _collect_submit(session, minimum=2)
+                    second = submits[-1] if len(submits) >= 2 else {}
+                    response = str(second.get("resp", ""))
+                if response in ("success", "success2"):
+                    return {"url": url, "status": "success", "message": "签到成功"}
+                if "环境异常" in response:
+                    return {
+                        "url": url, "status": "blocked",
+                        "message": "学习通判定签到环境异常（风控临时拦截，通常由频繁提交触发），请等待一段时间后重试",
+                    }
+                return {"url": url, "status": "failed", "message": f"签到提交返回：{response or '无响应'}"}
+        except (OSError, TimeoutError) as exc:
+            raise MobileWindowError(f"无法连接固定尺寸签到窗口：{exc}") from exc

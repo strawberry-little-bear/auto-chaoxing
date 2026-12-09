@@ -12,13 +12,16 @@ const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({ 
 
 function manualVerificationRequired(detail = {}) {
   const message = String(detail.message || '');
-  return Boolean(detail.requires_captcha || detail.requires_face || detail.blocks_automation)
-    || ['环境异常', '重新进入签到页', '滑块', '验证码', '人脸验证', '安全验证'].some((keyword) => message.includes(keyword));
+  return Boolean(detail.requires_captcha || detail.blocks_automation)
+    || ['环境异常', '重新进入签到页', '滑块', '验证码', '安全验证'].some((keyword) => message.includes(keyword));
+}
+
+function needsManualVerificationFor(detail = {}) {
+  return manualVerificationRequired(detail);
 }
 
 function faceVerificationRequired(detail = {}) {
-  return Boolean(detail.requires_face)
-    || String(detail.message || '').includes('人脸');
+  return Boolean(detail.requires_face);
 }
 
 function officialSignUrl(activity) {
@@ -43,11 +46,19 @@ async function openManualSignWindow(activeId, trigger) {
   const original = trigger?.innerHTML;
   if (trigger) {
     trigger.disabled = true;
-    trigger.textContent = '正在打开…';
+    trigger.textContent = '正在处理…';
   }
   try {
-    await api(`/activities/${activeId}/open-mobile-window`, { method: 'POST' });
-    toast('已打开固定尺寸的学习通签到窗口');
+    const result = await api(`/activities/${activeId}/open-mobile-window`, { method: 'POST' });
+    if (result.status === 'success') {
+      toast('人脸＋滑块签到已自动完成');
+    } else if (result.status === 'blocked') {
+      toast(result.message || '学习通风控拦截，请稍后重试', true);
+    } else if (result.status === 'captcha_required') {
+      toast('已通过人脸校验，请在弹出的窗口中拖动滑块完成签到');
+    } else {
+      toast('已打开固定尺寸的学习通签到窗口');
+    }
   } catch (error) {
     toast(error.message, true);
   } finally {
@@ -269,14 +280,14 @@ function renderSigns() {
     const needsParameters = [2, 5].includes(Number(detail.other_id));
     const needsGestureReview = Number(detail.other_id) === 3;
     const needsFaceVerification = faceVerificationRequired(detail);
-    const needsManualVerification = manualVerificationRequired(detail);
+    const needsManualVerification = needsManualVerificationFor(detail);
     const primaryAction = item.status !== 'success'
       ? `<button class="btn btn-light" data-sign="${escapeHtml(item.active_id)}">${needsParameters ? '填写签到参数' : needsGestureReview ? '提交手势签到' : item.status === 'failed' ? '重试签到' : '立即签到'}</button>`
       : '';
-    const manualAction = needsFaceVerification
-      ? '<span class="btn btn-light" title="此活动的人脸验证需要学习通客户端桥接，当前 Edge 网页不会调起电脑摄像头">需官方客户端验证</span>'
-      : needsManualVerification
+    const manualAction = needsManualVerification
       ? `<button class="btn btn-accent manual-sign-link" type="button" data-manual-verify="${escapeHtml(item.active_id)}" title="打开学习通官方签到页，由你本人完成验证">人工验证 ↗</button>`
+      : needsFaceVerification
+      ? '<span class="btn btn-light" title="人脸签到会自动使用账号里已采集的人脸照片换取凭据，无需摄像头">自动人脸签到</span>'
       : '';
     const checkAction = needsManualVerification
       ? `<button class="btn btn-light" data-check-sign="${escapeHtml(item.active_id)}">检查结果</button>`
@@ -430,7 +441,7 @@ function openSignModal(activity) {
   form.address.value = state.settings.address || detected.address || detected.location || detected.locationName || '';
   $('#sign-manual-link').href = manualVerificationUrl(activity);
   $('#sign-manual-link').dataset.manualVerify = activity.active_id;
-  $('#sign-manual-link').hidden = !manualVerificationRequired(detail) || faceVerificationRequired(detail);
+  $('#sign-manual-link').hidden = !needsManualVerificationFor(detail);
   stopQrCamera();
   $('#sign-qr-status').textContent = '优先使用摄像头直接扫码；视频只在本机处理，不会上传或保存。';
   $('#sign-qr-status').classList.remove('warning');
@@ -443,8 +454,10 @@ function openSignModal(activity) {
     5: detail.requires_location ? '签到码＋位置：请输入老师公布的签到码，并确认位置坐标。' : '签到码签到：请输入老师公布的签到码；如果同时限制位置，请勾选“同时使用位置”。',
   };
   $('#sign-help').textContent = help[otherId] || '请确认当前签到信息后提交。';
-  if (faceVerificationRequired(detail)) {
-    $('#sign-help').textContent = '本次签到要求人脸和滑块校验。当前官方网页通过学习通客户端桥接完成人脸校验，Edge 页面没有调用电脑摄像头的流程；点击后回到初始页表示网页验证没有完成，请勿重复点击。请使用支持此校验的学习通官方客户端；若必须在电脑完成，请联系老师提供电脑端可用的签到方式或关闭本次人脸校验。';
+  if (manualVerificationRequired(detail)) {
+    $('#sign-help').textContent = '该活动开启了防作弊或滑块验证。点击“人工验证”会打开官方签到页并自动提交位置，滑块会自动求解，正常情况无需手动拖动。';
+  } else if (faceVerificationRequired(detail)) {
+    $('#sign-help').textContent = '本次签到要求人脸＋滑块校验。点击“人工验证”会打开官方签到页并自动注入人脸凭据（无需摄像头），随后自动解滑块完成签到；前提是账号此前在学习通 App 里完成过人脸采集。';
   }
   openModal('sign-modal');
 }

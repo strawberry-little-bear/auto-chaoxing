@@ -11,6 +11,7 @@ from fastapi import HTTPException
 
 from .chaoxing import ChaoxingClient, ChaoxingError, parse_qr_payload
 from .database import db, get_settings, log, set_settings
+from .face import FaceError
 from .mobile_window import MobileWindowError, open_mobile_sign_window
 from .vault import load_credentials
 
@@ -238,7 +239,6 @@ class AutomationService:
                         auto_params = {"sign_code": sign_code} if sign_code else None
                     requires_human_verification = bool(
                         detail.get("requires_captcha")
-                        or detail.get("requires_face")
                         or detail.get("blocks_automation")
                     )
                     can_auto_sign = (
@@ -249,8 +249,26 @@ class AutomationService:
                         and detail.get("other_id") in (0, 2, 4, 5)
                     )
                     if requires_human_verification:
-                        self._set_activity_status(activity["active_id"], "failed", "需要人工完成安全验证")
-                        log("WARNING", f"{activity['title']}：需要人工完成安全验证，已暂停自动提交")
+                        # 防作弊/滑块活动：自动走页面内流程（注入位置/人脸凭据＋
+                        # 自动解滑块），不需要人工再点“人工验证”。
+                        if not (settings["auto_sign"] and not settings["require_sign_approval"]):
+                            self._set_activity_status(activity["active_id"], "failed", "需要人工完成安全验证")
+                            log("WARNING", f"{activity['title']}：需要人工完成安全验证，已暂停自动提交")
+                            continue
+                        log("INFO", f"{activity['title']}：检测到滑块/防作弊，启动页面内自动签到")
+                        try:
+                            result_item = self._auto_complete_sign(activity, detail)
+                            if result_item.get("status") == "success":
+                                self._set_activity_status(activity["active_id"], "success", result_item.get("message", "签到成功"))
+                                result["sign_results"].append(f"{activity['title']}：{result_item.get('message', '签到成功')}")
+                            else:
+                                self._set_activity_status(activity["active_id"], "failed", result_item.get("message", "签到失败"))
+                                result["errors"].append(str(result_item.get("message", "签到失败")))
+                        except (ChaoxingError, FaceError, MobileWindowError) as exc:
+                            message = str(exc)
+                            self._set_activity_status(activity["active_id"], "failed", message)
+                            result["errors"].append(message)
+                            log("WARNING", f"{activity['title']}：{message}")
                     elif can_auto_sign:
                         try:
                             message = self.client.sign(
@@ -265,6 +283,10 @@ class AutomationService:
                             self._set_activity_status(activity["active_id"], "failed", str(exc))
                             result["errors"].append(str(exc))
                             log("WARNING", f"{activity['title']}：{exc}")
+                        except FaceError as exc:
+                            self._set_activity_status(activity["active_id"], "failed", f"人脸签到凭据获取失败：{exc}")
+                            result["errors"].append(str(exc))
+                            log("WARNING", f"{activity['title']}：人脸签到凭据获取失败：{exc}")
                 if settings["auto_homework"]:
                     works = self.client.homework_list(course)
                     for work in works:
@@ -400,6 +422,10 @@ class AutomationService:
         except ChaoxingError as exc:
             self._set_activity_status(active_id, "failed", str(exc))
             raise HTTPException(400, str(exc)) from exc
+        except FaceError as exc:
+            message = f"人脸签到凭据获取失败：{exc}"
+            self._set_activity_status(active_id, "failed", message)
+            raise HTTPException(400, message) from exc
 
     def check_manual_sign_status(self, active_id: str) -> dict:
         with db() as conn:
@@ -423,6 +449,40 @@ class AutomationService:
             return {"status": "expired", "message": message}
         return {"status": "unknown", "message": "学习通尚未显示最终签到结果，请稍后再检查"}
 
+    def _auto_complete_sign(self, activity: dict, detail: dict) -> dict:
+        """页面内自动完成人脸/滑块/位置签到（供扫描循环和手动窗口共用）。"""
+        active_id = activity["active_id"]
+        settings = get_settings()
+        requires_face = bool(detail.get("requires_face"))
+        location = {
+            "latitude": settings.get("latitude", "-1"),
+            "longitude": settings.get("longitude", "-1"),
+            "address": settings.get("address", ""),
+        }
+        face = None
+        if requires_face:
+            face = self.client._face_credentials(activity)
+
+        def solve_captcha(referer: str) -> str:
+            from .captcha import CaptchaSolver
+
+            solver = CaptchaSolver(self.client.client, referer)
+            return solver.solve()
+
+        from .mobile_window import complete_mobile_sign_window
+
+        result = complete_mobile_sign_window(
+            activity["course_id"],
+            activity["class_id"],
+            active_id,
+            cookies=list(self.client.client.cookies.jar),
+            face=face,
+            location=location,
+            solve_captcha=solve_captcha,
+        )
+        log("INFO", f"自动完成签到 {activity['title']}：{result.get('message', '')}")
+        return result
+
     def open_manual_window(self, active_id: str) -> dict:
         with db() as conn:
             row = conn.execute(
@@ -436,15 +496,31 @@ class AutomationService:
         self.client.ensure_login()
         settings = get_settings()
         requires_face = bool(detail.get("requires_face"))
-        # Keep face and anti-cheat checks in the official page. For these
-        # activities, do not inject a location result or trigger submission;
-        # let the user complete the platform's own camera and slider prompts.
-        location = None if requires_face else {
+        other_id = detail.get("other_id")
+
+        if requires_face or (detail.get("requires_captcha") and detail.get("blocks_automation")):
+            # 人脸＋滑块，或防作弊＋滑块的活动：在官方页面里注入凭据/位置后
+            # 由页面自己提交，通过后自动解滑块，全程无需摄像头和手动拖动。
+            try:
+                result = self._auto_complete_sign(activity, detail)
+            except (ChaoxingError, FaceError) as exc:
+                message = f"人脸凭据获取失败：{exc}"
+                self._set_activity_status(active_id, "failed", message)
+                raise HTTPException(400, message) from exc
+            except MobileWindowError as exc:
+                raise HTTPException(500, f"无法打开固定尺寸签到窗口：{exc}") from exc
+            if result.get("status") == "success":
+                self._set_activity_status(active_id, "success", result.get("message", "签到成功"))
+            else:
+                self._set_activity_status(active_id, "failed", result.get("message", "签到失败"))
+            return result
+
+        # 其余活动：保留原有流程（注入位置，可选自动提交）。
+        location = {
             "latitude": settings.get("latitude", "-1"),
             "longitude": settings.get("longitude", "-1"),
             "address": settings.get("address", ""),
         }
-        other_id = detail.get("other_id")
         try:
             result = open_mobile_sign_window(
                 activity["course_id"],
@@ -452,7 +528,7 @@ class AutomationService:
                 activity["active_id"],
                 cookies=list(self.client.client.cookies.jar),
                 location=location,
-                auto_submit=str(other_id) == "4" and not requires_face,
+                auto_submit=str(other_id) == "4",
             )
         except (OSError, MobileWindowError) as exc:
             raise HTTPException(500, f"无法打开固定尺寸签到窗口：{exc}") from exc
